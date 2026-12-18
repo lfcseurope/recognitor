@@ -164,6 +164,7 @@ public final class Runner {
                 String motivo = erro.contains("offline") || erro.contains("Could not resolve")
                         || erro.contains("Could not find artifact")
                         ? "dependência fora do cache" : "não compilou";
+                motivo += ": " + ultimoErro(erro);
                 registrar(Utilitario.SPOTBUGS, Execucao.Estado.FALHOU, motivo, Duration.between(t, Instant.now()));
                 return;
             }
@@ -308,5 +309,18 @@ public final class Runner {
                 Files.deleteIfExists(p);
             }
         }
+    }
+
+    /** A primeira linha de erro do Maven (ou a última linha), curta o bastante para o relatório. */
+    static String ultimoErro(String stderr) {
+        List<String> linhas = stderr.lines().map(String::strip).filter(l -> !l.isEmpty()).toList();
+        String escolhida = linhas.isEmpty() ? "sem mensagem" : linhas.getLast();
+        for (String l : linhas) {
+            if (l.startsWith("[ERROR]") && !l.startsWith("[ERROR] -> ") && !"[ERROR]".equals(l)) {
+                escolhida = l;
+                break;
+            }
+        }
+        return escolhida.length() > 300 ? escolhida.substring(0, 300) + "…" : escolhida;
     }
 }

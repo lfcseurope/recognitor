@@ -134,7 +134,8 @@ class RunnerTest {
         f.codigoMaven = 1;
         f.stderrMaven = "[ERROR] Could not resolve dependencies for project x: offline";
         assertEquals(2, Runner.executar(opcoes(null, ""), f));
-        assertEquals("FALHOU: dependência fora do cache", estado("spotbugs"));
+        assertTrue(estado("spotbugs").startsWith("FALHOU: dependência fora do cache: [ERROR] Could not resolve"),
+                estado("spotbugs"));
         for (String u : List.of("semgrep", "trivy", "bearer", "trufflehog", "checkstyle", "pmd")) {
             assertTrue(estado(u).startsWith("RODOU"), u + " " + estado(u));
         }
@@ -270,5 +271,38 @@ class RunnerTest {
         int i = trivy.indexOf("--secret-config");
         assertTrue(i > 0, trivy.toString());
         assertEquals(opt.resolve("trivy-secret.yaml").toString(), trivy.get(i + 1));
+    }
+
+    @Test
+    void agregadorComModuloForaDoRepositorioNaoEscondeOsProjetos() throws IOException {
+        escrever("pom.xml", "<project><modules><module>../fora</module></modules></project>");
+        escrever("x/pom.xml", "<project><modules><module>m</module></modules></project>");
+        escrever("x/m/pom.xml", "<project/>");
+        escrever("y/pom.xml", "<project/>");
+        Falso f = falsoVazio();
+        Runner.executar(opcoes(null, ""), f);
+        Set<String> compilados = new HashSet<>();
+        for (int i = 0; i < f.comandos.size(); i++) {
+            if ("mvn".equals(f.comandos.get(i).get(0))) {
+                compilados.add(f.dirs.get(i).getFileName().toString());
+            }
+        }
+        assertEquals(Set.of("x", "y"), compilados);
+    }
+
+    @Test
+    void falhaDeCompilacaoMostraErroDoMaven() throws IOException {
+        escrever("c/pom.xml", "<project/>");
+        Falso f = falsoVazio();
+        f.codigoMaven = 1;
+        f.stderrMaven = "[INFO] x\n[ERROR] Failed to execute goal: símbolo não encontrado em A.java\n";
+        Runner.executar(opcoes(null, ""), f);
+        String motivo = "";
+        for (JsonNode e : relatorio().path("execucoes")) {
+            if ("spotbugs".equals(e.path("utilitario").asText())) {
+                motivo = e.path("motivo").asText();
+            }
+        }
+        assertTrue(motivo.startsWith("não compilou") && motivo.contains("símbolo não encontrado em A.java"), motivo);
     }
 }
