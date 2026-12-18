@@ -4,8 +4,9 @@ Data: 2026-12-18. Pedido do dono. Codinome: **Recognitor** (o revisor de código
 
 ## Intenção
 
-O dono publica só versões estáveis, em commits grandes. Antes de cada grande publicação, o código passa por um
-**code review de verdade**, feito por ferramentas e não por opinião de modelo. A regra do dono, de 18/12/2026:
+O dono publica só versões estáveis, em commits grandes. **O Recognitor é a rotina de publicação: nenhum commit
+acontece sem passar por ele antes** (decisão do dono, 18/12/2026). O código passa por um **code review de verdade**,
+feito por ferramentas e não por opinião de modelo. A regra do dono, de 18/12/2026:
 
 - **IA não faz o code review final.** O veredito vem de 7 utilitários:
   - Semgrep;
@@ -49,7 +50,10 @@ Ele **não fica rodando o tempo todo**: o ambiente é montado na hora, usado e d
 
 - Corrigir código. O Recognitor só aponta; quem corrige é decidido pelo dono.
 - Rodar testes de unidade e de integração. Eles são outra rotina, que o dono vai definir.
-- Rodar sozinho, sem ninguém pedir, ou ficar residente como serviço.
+- Rodar sozinho, sem ninguém pedir, ou ficar residente como serviço. (A trava no git só **confere** se a revisão foi
+  feita; ela não roda a revisão.)
+- A trava no servidor (GitHub Actions rodando o Recognitor como verificação obrigatória do PR). Por enquanto a trava é
+  local; quando o dono estiver numa equipe, esse é o próximo passo, e a imagem e o comando já servem para isso.
 - Revisão por IA dentro do Recognitor. Uma IA pode **ler** o relatório e resumi-lo, mas não muda o veredito.
 
 **Antimetas** (falhou, mesmo que funcione)
@@ -125,7 +129,9 @@ A oficina ganha uma ferramenta que chama o `recognitor` no host. A IA local:
 2. recebe o veredito e o `relatorio.json`;
 3. resume para o dono no chat.
 
-O dono decide quem corrige. Essa integração é feita no Tantum, não neste projeto; aqui fica só a interface estável
+O dono decide quem corrige. **Exceção, por padrão:** reprovação por Checkstyle ou PMD vai **direto para
+refatoração**, sem esperar decisão, feita por quem corrige (a IA local ou um CLI diferente do que escreveu o código).
+O relatório separa essa parte numa seção "Refatorar agora". Essa integração é feita no Tantum, não neste projeto; aqui fica só a interface estável
 (o comando, o servidor MCP e o formato do relatório).
 
 **Por outros agentes**
@@ -146,12 +152,29 @@ responsabilidade de quem aciona; o Recognitor é neutro e dá o mesmo veredito p
 
 ## O que é analisado
 
-- **O commit que vai ser publicado**, e não a pasta de trabalho. O lançador extrai o `HEAD` (`git archive`) para a cópia
-  dentro do container. Arquivos não commitados e os ignorados pelo `.gitignore` ficam de fora.
-- **O histórico que vai junto.** O TruffleHog também roda em modo `git` sobre os commits que ainda não estão no remoto
-  (`origin/<branch>..HEAD`, ou o histórico inteiro na primeira publicação). Um segredo apagado do código mas que ficou
-  num commit ainda não publicado **reprova**, porque seria publicado junto. Para sair, o commit precisa ser refeito.
+- **Exatamente o que vai ser commitado**: o conteúdo preparado no git (o *index*, o que `git add` separou). O lançador
+  grava esse conteúdo como uma árvore (`git write-tree`) e extrai essa árvore para a cópia dentro do container.
+  Arquivos não preparados e os ignorados pelo `.gitignore` ficam de fora.
+- **O histórico que ainda não foi publicado.** O TruffleHog também roda em modo `git` sobre os commits que ainda não
+  estão no remoto (`origin/<branch>..HEAD`, ou o histórico inteiro na primeira publicação). Um segredo apagado do
+  código mas que ficou num commit ainda não publicado **reprova**, porque seria publicado junto.
+- Com `--commit <ref>`, analisa um commit que já existe (usado na conferência antes do push).
 - Projeto sem git: analisa a pasta como está, e o relatório avisa.
+
+## A trava no git (nenhum commit sem o Recognitor)
+
+- `recognitor instalar-trava /caminho/do/projeto` instala dois ganchos no repositório (`pre-commit` e `pre-push`).
+- **Aprovação por conteúdo:** cada revisão APROVADA grava um registro com a impressão digital da árvore analisada (o
+  hash da árvore do git) em `~/.local/share/recognitor/aprovacoes/`.
+- **`pre-commit`:** calcula a árvore do que está preparado. Se existe aprovação para **essa** árvore, o commit passa.
+  Se não existe, o commit é recusado com a instrução: "rode `recognitor` neste projeto". Qualquer mudança depois da
+  revisão muda a árvore e exige nova revisão.
+- **`pre-push`:** confere que cada commit que vai subir tem aprovação para a árvore dele. Pega commits feitos com
+  `--no-verify` ou antes da trava existir.
+- Os ganchos **não rodam a revisão**, que leva minutos; só conferem o registro, em menos de um segundo.
+- Limite conhecido: quem tem acesso à máquina pode pular os ganchos (`--no-verify` nos dois) ou apagar os registros. A
+  trava local protege contra esquecimento e contra agentes; contra pessoas, a proteção é a trava no servidor (fora do
+  escopo por enquanto).
 
 ## A régua (o que reprova)
 
@@ -161,19 +184,22 @@ responsabilidade de quem aciona; o Recognitor é neutro e dá o mesmo veredito p
   positivos (abaixo).
 - **Segurança no código:** achado novo de gravidade **crítica** ou **alta** dos utilitários de segurança: Semgrep,
   Bearer e a parte de configuração do Trivy.
-- **Bug provável:** achado novo de prioridade 1 do SpotBugs (o FindBugs), da categoria de correção ou de segurança.
+- **Má prática (Checkstyle e PMD):** **qualquer** violação nova das regras em uso. Decisão do dono: má prática é
+  impeditiva, porque o código vai ser mantido por pessoas numa equipe, inclusive o dono. As regras padrão do
+  Recognitor miram má prática, e não gosto pessoal de formatação (ver "Decisões minhas").
+- **Bug provável:** achado novo de prioridade 1 do SpotBugs (o FindBugs), de qualquer categoria.
 - **Dependência:** vulnerabilidade **crítica** de dependência (Trivy), **mesmo que antiga**, porque se resolve
   atualizando a dependência. As altas vão para o relatório.
 
-Os achados de estilo e de qualidade (Checkstyle, PMD e as demais categorias do SpotBugs) **não reprovam no padrão**.
-Eles vão para o relatório, contados como dívida. Um projeto pode endurecer isso no `recognitor.yml`.
+Checkstyle e PMD só deixam de reprovar se o dono pedir, projeto a projeto, no `recognitor.yml` (modo "só relatório").
+Os demais achados (médios, baixos e informativos de segurança, prioridades 2 e 3 do SpotBugs) vão para o relatório.
 
 **INCOMPLETO** quando um utilitário que se aplica ao projeto não rodou: deu erro, estourou o tempo, ou o Java não
 compilou para o SpotBugs. INCOMPLETO **não é aprovado**.
 
 **Ajuste por projeto:** um arquivo `recognitor.yml` na raiz do projeto pode:
 - apertar ou afrouxar a gravidade que reprova, por utilitário. As regras de segredo e de dependência crítica não podem
-  ser afrouxadas;
+  ser afrouxadas. Checkstyle e PMD só passam para "só relatório" por pedido do dono;
 - escolher as regras (as do Semgrep, o arquivo do Checkstyle, os rulesets do PMD);
 - listar pastas a ignorar (ex.: `node_modules`, `target`, código gerado).
 
@@ -225,7 +251,15 @@ Fica em `~/.local/share/recognitor/<projeto>/<AAAA-MM-DD-HHMM>/`, fora do projet
 - **Projetos Java:** o runner compila uma cópia com o Maven em modo offline, usando o cache `~/.m2` do dono montado só
   para leitura. Se faltar dependência no cache, o SpotBugs fica INCOMPLETO, com o motivo.
 - **Limites:** 20 minutos por utilitário e 60 minutos para a revisão inteira.
-- **Linha de base:** aceita pelo dono com um commit no projeto.
+- **Linha de base:** aceita pelo dono com um commit no projeto. Esse commit também passa pelo Recognitor, já com a
+  linha de base nova.
+- **Regras padrão de má prática:**
+  - **PMD:** o conjunto `quickstart`, que é a seleção do próprio PMD para más práticas e erros comuns;
+  - **Checkstyle:** uma configuração do Recognitor baseada no padrão do Google, sem as regras puramente cosméticas
+    que brigam com o estilo dos projetos (indentação de 2 espaços, ordem de imports) e com linha de até 120
+    caracteres.
+
+  Cada projeto pode trocar as regras.
 - **Saída:** fora do projeto, em `~/.local/share/recognitor/`.
 - **Claude Code:** o servidor MCP é registrado na configuração do Claude Code só quando o dono autorizar. Até lá,
   basta o comando.
