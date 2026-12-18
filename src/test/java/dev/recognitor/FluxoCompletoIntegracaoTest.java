@@ -260,4 +260,37 @@ class FluxoCompletoIntegracaoTest {
         }
         assertTrue(trivy, "o Trivy não pode dispensar segredos em pastas de teste: " + rel.path("novos"));
     }
+
+    @Test
+    @Order(5)
+    void worktreeAchaSegredoNoHistoricoDaBranchDele() throws IOException {
+        Path principal = Files.createDirectories(tmp.resolve("principal"));
+        git(principal, "init", "-q", "-b", "main");
+        escrever(principal, "LEIAME.md", "projeto\n");
+        git(principal, "add", "-A");
+        git(principal, "commit", "-q", "--no-verify", "-m", "início");
+        Path wt = tmp.resolve("worktree");
+        git(principal, "worktree", "add", "-q", "-b", "outra", wt.toString());
+        String alfanum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        escrever(wt, "antigo.properties", "github.token=" + "ghp" + "_" + aleatorio(36, alfanum) + "\n");
+        git(wt, "add", "-A");
+        git(wt, "commit", "-q", "--no-verify", "-m", "com segredo só na branch do worktree");
+        git(wt, "rm", "-q", "antigo.properties");
+        ByteArrayOutputStream m = new ByteArrayOutputStream();
+        int codigo = revisar(wt, m);
+        String saida = m.toString(StandardCharsets.UTF_8);
+        JsonNode rel = JSON.readTree(pastaDoRelatorio(saida).resolve("relatorio.json").toFile());
+        for (JsonNode e : rel.path("execucoes")) {
+            if ("trufflehog".equals(e.path("utilitario").asText())) {
+                assertEquals("RODOU", e.path("estado").asText(), e.toString());
+            }
+        }
+        assertEquals(1, codigo, saida);
+        boolean achou = false;
+        for (JsonNode a : rel.path("novos")) {
+            achou |= "trufflehog".equals(a.path("utilitario").asText())
+                    && "antigo.properties".equals(a.path("arquivo").asText());
+        }
+        assertTrue(achou, rel.path("novos").toString());
+    }
 }

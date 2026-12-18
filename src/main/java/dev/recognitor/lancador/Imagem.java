@@ -6,6 +6,9 @@ import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 
@@ -54,5 +57,15 @@ public final class Imagem {
     /** O comando que monta a imagem do zero, puxando a base de novo e sem cache. */
     public static List<String> comandoBuild(String tag, Path contexto) {
         return List.of("docker", "build", "--pull", "--no-cache", "-q", "-t", tag, contexto.toString());
+    }
+
+    /** O SHA-256 do jar, para saber se uma imagem guardada tem este mesmo Recognitor dentro. */
+    public static String hashDoJar(Path jar) throws IOException {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(jar));
+            return HexFormat.of().formatHex(h);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }
