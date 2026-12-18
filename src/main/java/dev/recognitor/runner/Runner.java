@@ -247,7 +247,9 @@ public final class Runner {
     }
 
     private int julgar(Config c) throws IOException {
-        LinhaDeBase.Separacao s = LinhaDeBase.ler(opcoes.projeto().resolve(LinhaDeBase.CAMINHO)).separar(achados);
+        LinhaDeBase base = LinhaDeBase.ler(opcoes.projeto().resolve(LinhaDeBase.CAMINHO));
+        achados.removeIf(base::ehImpressaoPropria);
+        LinhaDeBase.Separacao s = base.separar(achados);
         Veredito v = Regua.julgar(s.novos(), achados, execucoes, c);
         List<Achado> aceitos = achados.stream().filter(a -> "segredo".equals(a.categoria())
                 && c.falsosPositivos().stream().map(FalsoPositivo::hash).anyMatch(h -> h.equals(a.hashSegredo())))

@@ -57,6 +57,16 @@ public final class LinhaDeBase {
         return new LinhaDeBase(imp);
     }
 
+    /**
+     * Verdadeiro se o "segredo" é uma das impressões que o próprio arquivo da linha de base lista: um hash de 64
+     * caracteres que um detector (como o Parsers do TruffleHog) confundiu com chave. Qualquer outro valor nesse
+     * arquivo continua sendo segredo.
+     */
+    public boolean ehImpressaoPropria(Achado a) {
+        return "segredo".equals(a.categoria()) && CAMINHO.equals(a.arquivo()) && a.hashSegredo() != null
+                && impressoes.stream().anyMatch(i -> Leitores.sha256(i).equals(a.hashSegredo()));
+    }
+
     /** Separa os achados em novos e antigos. */
     public Separacao separar(List<Achado> achados) {
         List<Achado> novos = new ArrayList<>();

@@ -68,4 +68,20 @@ class LinhaDeBaseTest {
         assertTrue(b.separar(List.of(dep("lib@1.0"))).novos().isEmpty());
         assertEquals(1, b.separar(List.of(dep("lib@1.1"))).novos().size());
     }
+
+    @Test
+    void impressaoDaPropriaBaseNaoEhSegredo() throws Exception {
+        Achado divida = pmd(3, "x");
+        LinhaDeBase b = base(List.of(divida));
+        String imp = LinhaDeBase.impressao(divida);
+        Achado confusao = new Achado(Utilitario.TRUFFLEHOG, "Parsers", "alta", "segredo", LinhaDeBase.CAMINHO, 5,
+                "m", "", Leitores.sha256(imp));
+        assertTrue(b.ehImpressaoPropria(confusao), "o valor é uma impressão listada no próprio arquivo");
+        Achado segredoColado = new Achado(Utilitario.TRUFFLEHOG, "Github", "alta", "segredo", LinhaDeBase.CAMINHO,
+                9, "m", "", Leitores.sha256("um-segredo-de-verdade"));
+        assertFalse(b.ehImpressaoPropria(segredoColado), "segredo colado no arquivo continua segredo");
+        Achado foraDoArquivo = new Achado(Utilitario.TRUFFLEHOG, "Parsers", "alta", "segredo", "outro.json", 5, "m",
+                "", Leitores.sha256(imp));
+        assertFalse(b.ehImpressaoPropria(foraDoArquivo), "só vale para o arquivo da linha de base");
+    }
 }
