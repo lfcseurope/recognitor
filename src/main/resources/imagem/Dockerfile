@@ -11,7 +11,7 @@ RUN apt-get update \
  && curl -fsSL "https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSAO}/binaries/apache-maven-${MAVEN_VERSAO}-bin.tar.gz" \
     | tar -xz -C /opt && mv "/opt/apache-maven-${MAVEN_VERSAO}" /opt/maven
 
-COPY instalar-utilitarios.sh checkstyle-recognitor.py settings-offline.xml /opt/recognitor/
+COPY instalar-utilitarios.sh checkstyle-recognitor.py settings-offline.xml trivy-secret.yaml /opt/recognitor/
 RUN bash /opt/recognitor/instalar-utilitarios.sh
 
 COPY recognitor.jar /opt/recognitor/recognitor.jar

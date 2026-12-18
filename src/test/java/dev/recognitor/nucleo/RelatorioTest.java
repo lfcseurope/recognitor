@@ -18,7 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 /** O relatório para o dono e para as máquinas. */
 class RelatorioTest {
 
-    static final String RAW = "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    static final String RAW = "valor-falso-de-teste-que-nao-pode-vazar";
 
     @TempDir
     Path pasta;

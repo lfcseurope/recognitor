@@ -236,4 +236,28 @@ class FluxoCompletoIntegracaoTest {
         }
         assertTrue(achou, rel.path("novos").toString());
     }
+
+    @Test
+    @Order(4)
+    void segredoEmPastaDeTesteReprovaPeloTrivy() throws IOException {
+        Path p = Files.createDirectories(tmp.resolve("fixture"));
+        git(p, "init", "-q", "-b", "main");
+        String digitos = "0123456789";
+        String alfanum = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        String token = "xox" + "b-" + aleatorio(10, digitos) + "-" + aleatorio(10, digitos) + "-"
+                + aleatorio(24, alfanum);
+        escrever(p, "src/test/resources/fixture.properties", "slack.token=" + token + "\n");
+        git(p, "add", "-A");
+        ByteArrayOutputStream m = new ByteArrayOutputStream();
+        int codigo = revisar(p, m);
+        String saida = m.toString(StandardCharsets.UTF_8);
+        JsonNode rel = JSON.readTree(pastaDoRelatorio(saida).resolve("relatorio.json").toFile());
+        assertEquals(1, codigo, saida);
+        boolean trivy = false;
+        for (JsonNode a : rel.path("novos")) {
+            trivy |= "trivy".equals(a.path("utilitario").asText()) && "segredo".equals(a.path("categoria").asText())
+                    && a.path("arquivo").asText().endsWith("src/test/resources/fixture.properties");
+        }
+        assertTrue(trivy, "o Trivy não pode dispensar segredos em pastas de teste: " + rel.path("novos"));
+    }
 }

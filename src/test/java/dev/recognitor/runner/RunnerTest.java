@@ -260,4 +260,15 @@ class RunnerTest {
         assertFalse(f.comandoDe("semgrep", false).contains("--disable-nosem"));
         assertTrue(relatorio().at("/cabecalho/supressoes_respeitadas").asBoolean());
     }
+
+    @Test
+    void trivyNaoDispensaSegredosEmPastaDeTeste() throws IOException {
+        escrever("index.js", "y");
+        Falso f = falsoVazio();
+        Runner.executar(opcoes(null, ""), f);
+        List<String> trivy = f.comandoDe("trivy", false);
+        int i = trivy.indexOf("--secret-config");
+        assertTrue(i > 0, trivy.toString());
+        assertEquals(opt.resolve("trivy-secret.yaml").toString(), trivy.get(i + 1));
+    }
 }

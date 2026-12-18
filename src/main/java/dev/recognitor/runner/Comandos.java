@@ -43,7 +43,8 @@ public final class Comandos {
             }
             case TRIVY -> {
                 cmd.addAll(List.of("trivy", "fs", "--quiet", "--scanners", "vuln,misconfig,secret", "--format", JSON,
-                        "--skip-db-update", "--skip-java-db-update", "--offline-scan"));
+                        "--skip-db-update", "--skip-java-db-update", "--offline-scan", "--secret-config",
+                        opt.resolve("trivy-secret.yaml").toString()));
                 c.ignorar().forEach(i -> cmd.addAll(List.of("--skip-dirs", i)));
             }
             case BEARER -> cmd.addAll(List.of("bearer", "scan", "--format", JSON, "--quiet", "--disable-version-check",

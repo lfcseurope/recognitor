@@ -14,7 +14,7 @@ public final class Imagem {
 
     /** Os arquivos da imagem, nos recursos do jar. */
     static final List<String> ARQUIVOS = List.of("Dockerfile", "instalar-utilitarios.sh", "checkstyle-recognitor.py",
-            "settings-offline.xml");
+            "settings-offline.xml", "trivy-secret.yaml");
 
     private Imagem() {
     }

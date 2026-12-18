@@ -61,7 +61,7 @@ class LeitoresTest {
     void trufflehogNaoGuardaValor() throws IOException {
         List<Achado> fs = Leitores.ler(Utilitario.TRUFFLEHOG, amostra("trufflehog-fs.jsonl"));
         assertEquals(1, fs.size());
-        String rawFs = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+        String rawFs = "valor-falso-de-teste-github-sem-formato";
         assertEquals(Leitores.sha256(rawFs), fs.get(0).hashSegredo());
         List<Achado> git = Leitores.ler(Utilitario.TRUFFLEHOG, amostra("trufflehog-git.jsonl"));
         assertEquals(1, git.size());
