@@ -1,0 +1,8 @@
+# Configuração do Recognitor para o próprio Recognitor. Ver docs/design.md.
+excecoes:
+  - arquivo: src/main/java/dev/recognitor/comum/ProcessoExecutor.java
+    regra: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder
+    motivo: >-
+      Regra só de sintaxe (acusa todo ProcessBuilder com comando não literal). O executor roda apenas programas de
+      uma lista fechada (ProcessoExecutor.PERMITIDOS), nunca shell, e não interpreta os argumentos. Aceito pelo dono
+      em 18/12/2026.

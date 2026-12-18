@@ -1,0 +1,98 @@
+package dev.recognitor.nucleo;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Os achados antigos que o dono aceitou como dívida, por impressão digital. */
+public final class LinhaDeBase {
+
+    /** Caminho da linha de base dentro do projeto. */
+    public static final String CAMINHO = ".recognitor/linha-de-base.json";
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final Set<String> impressoes;
+
+    private LinhaDeBase(Set<String> impressoes) {
+        this.impressoes = impressoes;
+    }
+
+    /**
+     * A separação dos achados.
+     *
+     * @param novos os que não estão na linha de base
+     * @param antigos os que estão
+     */
+    public record Separacao(List<Achado> novos, List<Achado> antigos) {
+    }
+
+    /** A impressão digital de um achado: não depende da linha, para sobreviver a código que se move. */
+    public static String impressao(Achado a) {
+        String trecho = a.trecho() == null ? "" : a.trecho().strip().replaceAll("\\s+", " ");
+        return Leitores.sha256(a.utilitario().id() + "|" + a.regra() + "|" + a.arquivo() + "|" + trecho);
+    }
+
+    /** Lê a linha de base; um arquivo ausente dá uma base vazia. */
+    public static LinhaDeBase ler(Path arquivo) {
+        Set<String> imp = new HashSet<>();
+        if (Files.isRegularFile(arquivo)) {
+            try {
+                for (JsonNode n : JSON.readTree(arquivo.toFile()).path("impressoes")) {
+                    imp.add(n.path("impressao").asText());
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException("linha de base ilegível: " + arquivo, e);
+            }
+        }
+        return new LinhaDeBase(imp);
+    }
+
+    /**
+     * Verdadeiro se o "segredo" é uma das impressões que o próprio arquivo da linha de base lista: um hash de 64
+     * caracteres que um detector (como o Parsers do TruffleHog) confundiu com chave. Qualquer outro valor nesse
+     * arquivo continua sendo segredo.
+     */
+    public boolean ehImpressaoPropria(Achado a) {
+        return "segredo".equals(a.categoria()) && CAMINHO.equals(a.arquivo()) && a.hashSegredo() != null
+                && impressoes.stream().anyMatch(i -> Leitores.sha256(i).equals(a.hashSegredo()));
+    }
+
+    /** Separa os achados em novos e antigos. */
+    public Separacao separar(List<Achado> achados) {
+        List<Achado> novos = new ArrayList<>();
+        List<Achado> antigos = new ArrayList<>();
+        for (Achado a : achados) {
+            (impressoes.contains(impressao(a)) ? antigos : novos).add(a);
+        }
+        return new Separacao(List.copyOf(novos), List.copyOf(antigos));
+    }
+
+    /** Grava uma proposta de linha de base com os achados dados, sem os segredos (esses nunca viram dívida). */
+    public static void gravarProposta(List<Achado> achados, Path arquivo) {
+        ObjectNode raiz = JSON.createObjectNode();
+        raiz.put("versao", 1);
+        ArrayNode lista = raiz.putArray("impressoes");
+        for (Achado a : achados) {
+            if ("segredo".equals(a.categoria())) {
+                continue;
+            }
+            lista.addObject().put("impressao", impressao(a)).put("utilitario", a.utilitario().id())
+                    .put("regra", a.regra()).put("arquivo", a.arquivo());
+        }
+        try {
+            Files.writeString(arquivo, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(raiz) + "\n");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

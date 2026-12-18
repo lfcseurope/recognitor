@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Recognitor: code review de publicação. Ver LEIAME.md.
+exec java -jar "$(dirname "$(readlink -f "$0")")/../target/recognitor.jar" "$@"

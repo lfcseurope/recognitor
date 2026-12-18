@@ -1,0 +1,1 @@
+{"formatVersion":0,"files":[{"filename":"/tmp/copia/src/main/java/A.java","violations":[{"beginline":12,"description":"Avoid empty catch blocks","rule":"EmptyCatchBlock","ruleset":"Error Prone","priority":3}]}]}

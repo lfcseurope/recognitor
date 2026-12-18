@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BugCollection><Project><SrcDir>/tmp/copia/src/main/java</SrcDir></Project>
+<BugInstance type="NP_ALWAYS_NULL" priority="1" category="CORRECTNESS"><LongMessage>Null garantido desreferenciado</LongMessage><SourceLine classname="A" start="15" end="15" sourcepath="A.java"/></BugInstance>
+<BugInstance type="DM_DEFAULT_ENCODING" priority="2" category="I18N"><LongMessage>Codificação padrão</LongMessage><SourceLine classname="A" start="20" end="20" sourcepath="A.java"/></BugInstance>
+</BugCollection>

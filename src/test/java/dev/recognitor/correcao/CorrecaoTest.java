@@ -1,0 +1,160 @@
+package dev.recognitor.correcao;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.recognitor.comum.Executor;
+import dev.recognitor.comum.ProcessoExecutor;
+import dev.recognitor.lancador.Historico;
+import dev.recognitor.lancador.Lancador;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** A correção por agente: o desenvolvedor escolhe quem corrige, e as travas valem para todos. */
+class CorrecaoTest {
+
+    static final ObjectMapper JSON = new ObjectMapper();
+    static final IaLocal IA = new IaLocal("http://127.0.0.1:9/v1", "modelo-local");
+
+    @TempDir
+    Path tmp;
+    Path repo;
+    Path relatorio;
+    final Executor real = new ProcessoExecutor();
+
+    /** Executor falso: o "agente" é uma ação Java sobre o repositório; git e o resto são de verdade. */
+    final class AgenteFalso implements Executor {
+        final List<List<String>> chamados = new ArrayList<>();
+        Consumer<Path> acao = p -> { };
+        int codigo;
+
+        @Override
+        public Resultado rodar(List<String> comando, Path dir, Duration prazo, Path stdout) throws IOException {
+            if (List.of("claude", "codex", "agy").contains(comando.get(0))) {
+                chamados.add(comando);
+                acao.accept(dir);
+                return new Resultado(codigo, false, "");
+            }
+            return real.rodar(comando, dir, prazo, stdout);
+        }
+    }
+
+    void git(String... args) throws IOException {
+        List<String> cmd = new ArrayList<>(List.of("git", "-c", "user.name=t", "-c", "user.email=t@t",
+                "-c", "core.hooksPath=/dev/null"));
+        cmd.addAll(List.of(args));
+        assertEquals(0, real.rodar(cmd, repo, Duration.ofSeconds(30), null).codigo());
+    }
+
+    @BeforeEach
+    void preparar() throws IOException {
+        repo = Files.createDirectories(tmp.resolve("p"));
+        git("init", "-q", "-b", "main");
+        Files.writeString(repo.resolve("A.java"), "class A { void f() { try { } catch (Exception e) { } } }\n");
+        Files.writeString(repo.resolve("recognitor.yml"), "ignorar: [target]\n");
+        git("add", "-A");
+        git("commit", "-q", "-m", "um");
+        relatorio = Files.createDirectories(tmp.resolve("rel"));
+        Files.writeString(relatorio.resolve("relatorio.json"), "{\"veredito\":\"REPROVADO\","
+                + "\"motivos\":[\"má prática em A.java:1 (pmd Error Prone/EmptyCatchBlock): refatorar\"],"
+                + "\"novos\":[{\"utilitario\":\"pmd\",\"regra\":\"Error Prone/EmptyCatchBlock\","
+                + "\"severidade\":\"baixa\",\"categoria\":\"ma_pratica\",\"arquivo\":\"A.java\",\"linha\":1,"
+                + "\"mensagem\":\"Avoid empty catch blocks\"}]}\n");
+    }
+
+    Correcao correcao(Executor ex) {
+        return new Correcao(ex, tmp.resolve("dados"), IA);
+    }
+
+    JsonNode ultimaCorrecao() {
+        return new Historico(tmp.resolve("dados"), Lancador.nomeDoProjeto(repo)).ultimo("correcao").orElseThrow();
+    }
+
+    static void escrever(Path p, String s) {
+        try {
+            Files.writeString(p, s);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void tarefaTrazMotivosRegras() throws IOException {
+        String t = Correcao.tarefa(JSON.readTree(relatorio.resolve("relatorio.json").toFile()));
+        assertTrue(t.contains("A.java:1 — Error Prone/EmptyCatchBlock — Avoid empty catch blocks"), t);
+        assertTrue(t.contains("não faça commit") && t.contains("recognitor.yml") && t.contains("nosemgrep"), t);
+    }
+
+    @Test
+    void agenteQueFazCommitEhRecusado() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> {
+            escrever(dir.resolve("A.java"), "class A { }\n");
+            try {
+                git("commit", "-q", "-am", "commit do agente");
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        assertEquals(1, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "painel"));
+        assertEquals("recusada", ultimaCorrecao().path("resultado").asText());
+        assertTrue(ultimaCorrecao().path("motivo").asText().contains("commit"));
+    }
+
+    @Test
+    void agenteQueMexeNoRecognitorYmlEhRecusado() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("recognitor.yml"), "pmd: { modo: so_relatorio }\n");
+        assertEquals(1, correcao(f).executar(repo, Agente.CODEX, relatorio, "painel"));
+        assertTrue(ultimaCorrecao().path("motivo").asText().contains("recognitor.yml"));
+    }
+
+    @Test
+    void correcaoBoaFicaRegistradaPreparada() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> {
+            escrever(dir.resolve("A.java"), "class A { }\n");
+            escrever(dir.resolve("B.java"), "class B { }\n");
+        };
+        assertEquals(0, correcao(f).executar(repo, Agente.AGY, relatorio, "painel"));
+        JsonNode c = ultimaCorrecao();
+        assertEquals("ok", c.path("resultado").asText());
+        assertEquals("agy", c.path("agente").asText());
+        Path saida = Files.createTempFile(tmp, "st", ".txt");
+        real.rodar(List.of("git", "status", "--porcelain"), repo, Duration.ofSeconds(10), saida);
+        String st = Files.readString(saida);
+        assertTrue(st.contains("M  A.java") && st.contains("A  B.java"), st);
+    }
+
+    @Test
+    void agenteQueFalhaDaErro() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        f.codigo = 1;
+        assertEquals(3, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli"));
+        assertEquals("falhou", ultimaCorrecao().path("resultado").asText());
+    }
+
+    @Test
+    void comandoLocalApontaInferssd() {
+        List<String> c = Agente.LOCAL.comando("tarefa", IA);
+        assertEquals("codex", c.get(0));
+        assertTrue(c.contains("model_providers.inferssd.base_url=\"http://127.0.0.1:9/v1\""), c.toString());
+        assertTrue(c.contains("approval_policy=\"never\""));
+        assertTrue(c.contains("model_providers.inferssd.stream_idle_timeout_ms=3600000"),
+                "a IA local demora mais de 5 minutos para ler o prompt; o Codex não pode desistir antes");
+        assertEquals("modelo-local", c.get(c.indexOf("-m") + 1));
+        assertEquals("tarefa", c.get(c.size() - 1));
+        assertFalse(Agente.CLAUDE.comando("t", IA).contains("--dangerously-skip-permissions"));
+    }
+}
