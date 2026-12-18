@@ -1,0 +1,249 @@
+package dev.recognitor;
+
+import dev.recognitor.comum.ProcessoExecutor;
+import dev.recognitor.lancador.Aprovacoes;
+import dev.recognitor.lancador.Conferir;
+import dev.recognitor.lancador.Git;
+import dev.recognitor.lancador.Imagem;
+import dev.recognitor.lancador.Lancador;
+import dev.recognitor.lancador.Situacao;
+import dev.recognitor.correcao.Agente;
+import dev.recognitor.correcao.Correcao;
+import dev.recognitor.correcao.IaLocal;
+import dev.recognitor.painel.RotinasPadrao;
+import dev.recognitor.painel.ServidorPainel;
+import dev.recognitor.publicacao.Publicacao;
+import dev.recognitor.skill.Skill;
+import dev.recognitor.lancador.TravaGit;
+import dev.recognitor.mcp.ServidorMcp;
+import dev.recognitor.runner.Runner;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/** O comando recognitor e os seus subcomandos. */
+public final class Recognitor {
+
+    /** Onde a imagem guarda o Recognitor e as regras. */
+    static final Path OPT = Path.of("/opt/recognitor");
+
+    private static final String USO =
+            """
+            uso:
+              recognitor <caminho> [--reusar] [--commit <ref>] [--solicitante <quem>] [--respeitar-supressoes]
+              recognitor corrigir <caminho> [--agente local|claude|codex|agy] [--relatorio <pasta>]
+              recognitor publicar <caminho> --mensagem <texto> [--modo commit|push|pr]
+              recognitor painel <caminho> [--porta <n>]                                 abre o painel
+              recognitor instalar-skill                                                 skill do Claude Code
+              recognitor situacao <caminho> [--json]                                    o que já foi feito
+              recognitor instalar-trava <caminho>                                       nenhum commit sem revisão
+              recognitor conferir --index | --push                                      usado pelos ganchos do git
+              recognitor mcp                                                            servidor MCP (stdio)
+              recognitor runner ...                                                     dentro do container
+            códigos de saída: 0 aprovado, 1 reprovado, 2 incompleto, 3 erro do Recognitor
+            """;
+
+    private Recognitor() {
+    }
+
+    /** Ponto de entrada. */
+    public static void main(String[] args) {
+        System.exit(executar(args));
+    }
+
+    /** Roda o subcomando e devolve o código de saída. */
+    static int executar(String[] args) {
+        if (args.length == 0 || "--ajuda".equals(args[0]) || "-h".equals(args[0])) {
+            System.err.println(USO);
+            return Runner.ERRO;
+        }
+        String[] resto = Arrays.copyOfRange(args, 1, args.length);
+        try {
+            return switch (args[0]) {
+                case "runner" -> runner(resto);
+                case "conferir" -> conferir(resto);
+                case "instalar-trava" -> instalarTrava(resto);
+                case "situacao" -> situacao(resto);
+                case "corrigir" -> corrigir(resto);
+                case "publicar" -> publicar(resto);
+                case "painel" -> painel(resto);
+                case "instalar-skill" -> instalarSkill();
+                case "mcp" -> ServidorMcp.padrao().servir();
+                default -> revisar(args);
+            };
+        } catch (IOException | IllegalArgumentException | IllegalStateException e) {
+            System.err.println("Recognitor: " + e.getMessage());
+            return Runner.ERRO;
+        }
+    }
+
+    private static int revisar(String[] args) {
+        Path projeto = Path.of(args[0]);
+        Map<String, String> o = new HashMap<>();
+        boolean reusar = false;
+        boolean respeitar = false;
+        int i = 1;
+        while (i < args.length) {
+            if ("--reusar".equals(args[i])) {
+                reusar = true;
+                i += 1;
+            } else if ("--respeitar-supressoes".equals(args[i])) {
+                respeitar = true;
+                i += 1;
+            } else if (i + 1 < args.length && List.of("--commit", "--solicitante").contains(args[i])) {
+                o.put(args[i], args[i + 1]);
+                i += 2;
+            } else {
+                throw new IllegalArgumentException("opção desconhecida: " + args[i] + "\n" + USO);
+            }
+        }
+        return Lancador.padrao().revisar(projeto, new Lancador.Opcoes(o.getOrDefault("--solicitante", "dono"),
+                reusar, o.get("--commit"), respeitar));
+    }
+
+    private static int conferir(String[] args) throws IOException {
+        ProcessoExecutor ex = new ProcessoExecutor();
+        Optional<Path> repo = new Git(ex).raiz(Path.of("").toAbsolutePath());
+        if (repo.isEmpty()) {
+            throw new IllegalArgumentException("conferir precisa rodar dentro de um repositório git");
+        }
+        Conferir c = new Conferir(ex, new Aprovacoes(Lancador.pastaDeDados()), System.err);
+        if (args.length == 1 && "--index".equals(args[0])) {
+            return c.index(repo.get());
+        }
+        if (args.length >= 1 && "--push".equals(args[0])) {
+            return c.push(repo.get(), new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)));
+        }
+        throw new IllegalArgumentException("use conferir --index ou conferir --push");
+    }
+
+    private static Map<String, String> opcoesDe(String[] args, int inicio) {
+        Map<String, String> o = new HashMap<>();
+        for (int i = inicio; i + 1 < args.length; i += 2) {
+            o.put(args[i], args[i + 1]);
+        }
+        return o;
+    }
+
+    private static int corrigir(String[] args) throws IOException {
+        if (args.length < 1) {
+            throw new IllegalArgumentException("use: recognitor corrigir <caminho> [--agente local|claude|codex|agy]"
+                    + " [--relatorio <pasta>]");
+        }
+        Path projeto = Path.of(args[0]);
+        Map<String, String> o = opcoesDe(args, 1);
+        Agente agente = Agente.de(o.getOrDefault("--agente", "local"));
+        Path relatorio = o.containsKey("--relatorio") ? Path.of(o.get("--relatorio"))
+                : Correcao.ultimoRelatorio(Lancador.pastaDeDados(), projeto);
+        IaLocal ia = agente == Agente.LOCAL ? IaLocal.padrao() : null;
+        int codigo = new Correcao(new ProcessoExecutor(), Lancador.pastaDeDados(), ia).executar(projeto, agente,
+                relatorio, o.getOrDefault("--origem", "cli"));
+        System.out.println(switch (codigo) {
+            case 0 -> "correção aplicada e preparada; rode a revisão de novo";
+            case 1 -> "correção RECUSADA (veja o histórico): o agente fez commit ou mexeu na configuração";
+            default -> "o agente falhou (veja o log na pasta do relatório)";
+        });
+        return codigo;
+    }
+
+    private static int publicar(String[] args) throws IOException {
+        if (args.length < 1) {
+            throw new IllegalArgumentException("use: recognitor publicar <caminho> --mensagem <texto>"
+                    + " [--modo commit|push|pr]");
+        }
+        Map<String, String> o = opcoesDe(args, 1);
+        var r = new Publicacao(new ProcessoExecutor(), Lancador.pastaDeDados()).publicar(Path.of(args[0]),
+                Publicacao.Modo.de(o.getOrDefault("--modo", "commit")), o.get("--mensagem"),
+                o.getOrDefault("--origem", "cli"));
+        System.out.println(r.mensagem() + (r.commit().isEmpty() ? "" : " — " + r.commit())
+                + (r.pr().isEmpty() ? "" : " — " + r.pr()));
+        return r.ok() ? 0 : 1;
+    }
+
+    private static int painel(String[] args) throws IOException {
+        if (args.length < 1) {
+            throw new IllegalArgumentException("use: recognitor painel <caminho> [--porta <n>]");
+        }
+        Path projeto = Path.of(args[0]).toAbsolutePath().normalize();
+        int porta = Integer.parseInt(opcoesDe(args, 1).getOrDefault("--porta", "0"));
+        Path dados = Lancador.pastaDeDados();
+        ServidorPainel s = new ServidorPainel(Lancador.nomeDoProjeto(projeto), dados,
+                new RotinasPadrao(new ProcessoExecutor(), projeto, dados), porta);
+        System.out.println("painel em " + s.iniciar() + "  (Ctrl+C para parar)");
+        try {
+            Thread.currentThread().join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            s.parar();
+        }
+        return 0;
+    }
+
+    private static int instalarSkill() throws IOException {
+        Path repo = Imagem.jarAtual().toAbsolutePath().getParent().getParent();
+        Path link = Skill.instalar(repo, Path.of(System.getProperty("user.home"), ".claude", "skills"));
+        System.out.println("skill instalada: " + link + " -> " + repo.resolve("skill"));
+        return 0;
+    }
+
+    private static int situacao(String[] args) throws IOException {
+        if (args.length < 1) {
+            throw new IllegalArgumentException("use: recognitor situacao <caminho> [--json]");
+        }
+        var s = Situacao.de(new ProcessoExecutor(), Lancador.pastaDeDados(), Path.of(args[0]));
+        boolean json = args.length > 1 && "--json".equals(args[1]);
+        System.out.println(json ? s.toPrettyString() : s.path("resumo").asText());
+        return 0;
+    }
+
+    private static int instalarTrava(String[] args) throws IOException {
+        if (args.length != 1) {
+            throw new IllegalArgumentException("use: recognitor instalar-trava <caminho>");
+        }
+        String java = ProcessHandle.current().info().command().orElse("java");
+        TravaGit.instalar(Path.of(args[0]).toAbsolutePath(), List.of(java, "-jar", Imagem.jarAtual().toString()));
+        System.out.println("Recognitor: trava instalada em " + args[0] + " (pre-commit e pre-push)");
+        return 0;
+    }
+
+    private static int runner(String[] args) {
+        if (args.length == 1 && "--versoes".equals(args[0])) {
+            try {
+                System.out.println(Files.readString(OPT.resolve("versoes.json")).strip());
+                return 0;
+            } catch (IOException e) {
+                System.err.println("sem versoes.json: " + e.getMessage());
+                return Runner.ERRO;
+            }
+        }
+        Map<String, String> a = opcoes(args);
+        String repo = a.getOrDefault("--repo-git", "");
+        Runner.Opcoes o = new Runner.Opcoes(Path.of(a.getOrDefault("--projeto", "/trabalho/projeto")),
+                Path.of(a.getOrDefault("--saida", "/saida")), Path.of(a.getOrDefault("--m2", "/m2ro")),
+                repo.isEmpty() ? null : Path.of(repo), a.getOrDefault("--base", ""),
+                a.getOrDefault("--solicitante", "dono"), a.getOrDefault("--nome", "projeto"),
+                a.getOrDefault("--arvore", "sem-git"), OPT, "sim".equals(a.get("--respeitar-supressoes")));
+        return Runner.executar(o, new ProcessoExecutor());
+    }
+
+    /** Lê pares "--chave valor"; um valor vazio é aceito. */
+    static Map<String, String> opcoes(String[] args) {
+        Map<String, String> m = new HashMap<>();
+        for (int i = 0; i + 1 < args.length; i += 2) {
+            if (!args[i].startsWith("--")) {
+                throw new IllegalArgumentException("opção inválida: " + args[i]);
+            }
+            m.put(args[i], args[i + 1]);
+        }
+        return m;
+    }
+}

@@ -1,0 +1,3 @@
+{"Results":[{"Target":"pom.xml","Vulnerabilities":[{"VulnerabilityID":"CVE-2021-44228","PkgName":"org.apache.logging.log4j:log4j-core","InstalledVersion":"2.14.1","FixedVersion":"2.15.0","Severity":"CRITICAL","Title":"Log4Shell"}]},
+{"Target":"Dockerfile","Misconfigurations":[{"ID":"DS002","Severity":"HIGH","Title":"Root user","Message":"Specify at least 1 USER","CauseMetadata":{"StartLine":1}}]},
+{"Target":"config/app.env","Secrets":[{"RuleID":"aws-access-key-id","Severity":"CRITICAL","Title":"AWS Access Key ID","StartLine":3,"Match":"AWS_KEY=AKIA****************"}]}]}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Compilação sem rede: tudo vem do cache do host, montado só para leitura em /m2ro. -->
+<settings>
+  <localRepository>/tmp/m2</localRepository>
+  <mirrors>
+    <mirror>
+      <id>m2ro</id>
+      <mirrorOf>*</mirrorOf>
+      <url>file:///m2ro</url>
+    </mirror>
+  </mirrors>
+</settings>

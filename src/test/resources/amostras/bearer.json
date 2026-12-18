@@ -1,0 +1,1 @@
+{"high":[{"id":"java_lang_logger_leak","title":"Vazamento de dado sensível no log","filename":"src/main/java/B.java","line_number":22,"code_extract":"log.info(user.getEmail());"}],"low":[]}

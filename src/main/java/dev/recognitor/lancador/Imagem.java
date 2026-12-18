@@ -1,0 +1,58 @@
+package dev.recognitor.lancador;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+
+/** O contexto de construção da imagem: os arquivos de imagem/ (dentro do jar) e o próprio jar. */
+public final class Imagem {
+
+    /** Os arquivos da imagem, nos recursos do jar. */
+    static final List<String> ARQUIVOS = List.of("Dockerfile", "instalar-utilitarios.sh", "checkstyle-recognitor.py",
+            "settings-offline.xml");
+
+    private Imagem() {
+    }
+
+    /** O jar de onde o Recognitor está rodando. */
+    public static Path jarAtual() {
+        try {
+            return Path.of(Imagem.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Prepara a pasta de contexto do docker build.
+     *
+     * @param jar o jar do Recognitor que vai para dentro da imagem
+     * @param destino a pasta (vazia) do contexto
+     */
+    public static void prepararContexto(Path jar, Path destino) {
+        try {
+            Files.createDirectories(destino);
+            for (String a : ARQUIVOS) {
+                try (InputStream in = Imagem.class.getResourceAsStream("/imagem/" + a)) {
+                    if (in == null) {
+                        throw new IOException("recurso ausente: imagem/" + a);
+                    }
+                    Files.copy(in, destino.resolve(a), StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            Files.copy(jar, destino.resolve("recognitor.jar"), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new UncheckedIOException("não consegui preparar o contexto da imagem", e);
+        }
+    }
+
+    /** O comando que monta a imagem do zero, puxando a base de novo e sem cache. */
+    public static List<String> comandoBuild(String tag, Path contexto) {
+        return List.of("docker", "build", "--pull", "--no-cache", "-q", "-t", tag, contexto.toString());
+    }
+}

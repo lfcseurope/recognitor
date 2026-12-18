@@ -16,14 +16,14 @@ feito por ferramentas e não por opinião de modelo. A regra do dono, de 18/12/2
   - Checkstyle;
   - PMD;
   - FindBugs, hoje na forma do **SpotBugs**, que é o sucessor dele.
-- **Quem escreveu o código não participa da verificação.** Quem executa é a IA local, ou o CLI que o dono mandar. Quem
-  corrige é decidido pelo dono: a IA local, ou um CLI diferente do que escreveu o código.
+- **Quem escreveu o código não participa da verificação.** Quem executa é a IA local por padrão, ou o CLI se o dono especificar. Quem corrige é decidido pelo dono: a IA local é o padrão, a IA que implementou o código é o primeiro candidato para aplicar as correções, ou se o dono especificar pode ser um CLI diferente do que escreveu o código.
 - **Os utilitários estão sempre atualizados.**
 
 O Recognitor é um **app à parte, de uso geral**, e não uma peça do Tantum. Ele serve aos projetos de hoje (o Tantum e o
 `pdf-para-dxf`) e aos que vierem. Quem o aciona:
+
 - o **Tantum**, quando a IA local roda a verificação, por exemplo antes de um PR do @desenvolvedor;
-- o **Claude Code**, quando o dono pede "roda o code review antes de publicar";
+- o **Claude Code**, sempre que o claude perceber a necessidade de publicação deve perguntar se executa a publicação (rodar o code review antes de publicar usando IA local é diretriz padrão para o claude code);
 - qualquer outro CLI ou agente (Codex, Gemini).
 
 Ele **não fica rodando o tempo todo**: o ambiente é montado na hora, usado e desmontado.
@@ -50,8 +50,7 @@ Ele **não fica rodando o tempo todo**: o ambiente é montado na hora, usado e d
 
 - Corrigir código. O Recognitor só aponta; quem corrige é decidido pelo dono.
 - Rodar testes de unidade e de integração. Eles são outra rotina, que o dono vai definir.
-- Rodar sozinho, sem ninguém pedir, ou ficar residente como serviço. (A trava no git só **confere** se a revisão foi
-  feita; ela não roda a revisão.)
+- 
 - A trava no servidor (GitHub Actions rodando o Recognitor como verificação obrigatória do PR). Por enquanto a trava é
   local; quando o dono estiver numa equipe, esse é o próximo passo, e a imagem e o comando já servem para isso.
 - Revisão por IA dentro do Recognitor. Uma IA pode **ler** o relatório e resumi-lo, mas não muda o veredito.
@@ -84,17 +83,21 @@ Ele **não fica rodando o tempo todo**: o ambiente é montado na hora, usado e d
 ## Abordagens
 
 1. **Imagem com os 7 utilitários e um runner dentro dela, mais um lançador no host (escolhida).**
+   
    - O **runner** fica dentro da imagem. Ele roda os utilitários, normaliza os achados, aplica a régua e escreve o
      relatório. O código parte do que a oficina do Tantum já faz em `Revisao.java`: os comandos de cada utilitário e a
      leitura de cada relatório.
    - O **lançador** fica no host e é usado pelo comando e pelo servidor MCP. Ele monta a imagem, roda o container com
      as travas e devolve o veredito.
-
+   
    Com isso, tudo que analisa fica dentro da caixa e é jogado fora no fim.
+
 2. **Utilitários instalados no host**, como a oficina faz hoje. Descartada:
+   
    - desatualiza;
    - roda com acesso a tudo do notebook;
    - não é portátil para outro projeto ou máquina.
+
 3. **Um container por utilitário, com as imagens oficiais de cada um.** Isso é muito usado em CI, mas são 7 imagens
    com formatos e travas diferentes para manter, e o SpotBugs e o Checkstyle não têm imagem oficial. Descartada a favor
    de uma imagem só.
@@ -125,6 +128,7 @@ Recognitor.
 **Pelo Tantum**
 
 A oficina ganha uma ferramenta que chama o `recognitor` no host. A IA local:
+
 1. aciona a revisão;
 2. recebe o veredito e o `relatorio.json`;
 3. resume para o dono no chat.
@@ -138,6 +142,7 @@ O relatório separa essa parte numa seção "Refatorar agora". Essa integração
 
 O servidor MCP (`recognitor mcp`, em stdio) é **assíncrono**, porque uma revisão leva minutos e os clientes MCP
 desistem bem antes:
+
 - `recognitor.revisar`, com o caminho e as opções: começa a revisão e devolve na hora o identificador dela;
 - `recognitor.situacao`, com o identificador: diz se está montando, analisando ou terminou e, no fim, o veredito e o
   caminho do relatório;
@@ -198,6 +203,7 @@ Os demais achados (médios, baixos e informativos de segurança, prioridades 2 e
 compilou para o SpotBugs. INCOMPLETO **não é aprovado**.
 
 **Ajuste por projeto:** um arquivo `recognitor.yml` na raiz do projeto pode:
+
 - apertar ou afrouxar a gravidade que reprova, por utilitário. As regras de segredo e de dependência crítica não podem
   ser afrouxadas. Checkstyle e PMD só passam para "só relatório" por pedido do dono;
 - escolher as regras (as do Semgrep, o arquivo do Checkstyle, os rulesets do PMD);
@@ -241,26 +247,149 @@ Fica em `~/.local/share/recognitor/<projeto>/<AAAA-MM-DD-HHMM>/`, fora do projet
   o achado normalizado, com o segredo mascarado;
 - `linha-de-base-proposta.json`.
 
+## Exceções fora de segredo (decisão do dono, 18/12/2026)
+
+Algumas regras do Semgrep são só de sintaxe. Por exemplo, `command-injection-process-builder` acusa **qualquer**
+comando que não esteja escrito literal no código, mesmo validado por lista fechada.
+
+- **Onde fica:** o `recognitor.yml` aceita `excecoes:`, cada uma com `{arquivo, regra, motivo}` exatos. Não há curinga
+  por pasta nem por regra, e o motivo é obrigatório. Vale para achados de segurança, configuração e bug.
+  - Não vale para segredos, que têm a lista própria por hash.
+  - Não vale para dependências críticas.
+  - Não vale para má prática, que se refatora; Checkstyle e PMD só mudam para "só relatório", por projeto. *(Decisão
+    minha.)*
+- **Onde aparece:** o relatório lista as exceções aceitas, como faz com os falsos positivos.
+- **Supressão no código:** o Semgrep roda com `--disable-nosem`, então um comentário `nosemgrep` **não** cala achado.
+  Silenciar um achado só é possível pelo `recognitor.yml`, onde fica à vista no diff e é decidido pelo dono.
+  - O painel tem a opção **"respeitar comentários de supressão"**, desligada por padrão, para quem precisa testar pelos
+    padrões de uma empresa contratante.
+  - Uma revisão feita nesse modo fica marcada no relatório, no histórico e na aprovação.
+
+## Quem corrige (decisão do dono, 18/12/2026)
+
+- Quem gerou o código **nunca valida** o próprio código, mas **pode ser candidato a aplicar as correções**.
+
+- O candidato padrão é a **IA local**. O desenvolvedor **sempre escolhe** no fim, porque o token de uma IA pode ter
+  acabado.
+
+- Os candidatos são:
+  
+  | Candidato   | Como é acionado                                                                                                                                |
+  | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+  | IA local    | InferSSD por um executor de agente; o executor ainda será escolhido num teste rápido, com o Codex apontado para o InferSSD como primeira opção |
+  | Claude Code | `claude -p`                                                                                                                                    |
+  | Codex       | `codex exec`                                                                                                                                   |
+  | agy         | `agy -p`                                                                                                                                       |
+
+- **A tarefa de correção** é montada pelo Recognitor a partir do `relatorio.json`: os motivos e a seção "Refatorar
+  agora". As regras para o agente são:
+  
+  - não fazer commit;
+  - não mexer no `recognitor.yml` nem na linha de base;
+  - não usar comentários de supressão.
+
+- **Quando o agente termina:**
+  
+  - se ele fez commit ou mexeu na configuração do Recognitor, a correção é recusada e o painel avisa;
+  - se não, a revisão roda de novo sozinha.
+
+## O painel (pedido do dono, 18/12/2026)
+
+Uma página HTML simples, **gerada para cada projeto** em `~/.local/share/recognitor/<projeto>/painel.html`. É nela
+que o desenvolvedor decide o que fazer, por isso ela sempre oferece todas as opções.
+
+- **Como funciona:** uma página estática não executa nada. Por isso, `recognitor painel <caminho>` gera a página e sobe
+  um servidor local, só em `127.0.0.1`, que executa as rotinas. Cada sessão tem um **token aleatório** na URL, e o
+  servidor confere o token e a origem de cada pedido, para nenhum outro site do navegador conseguir acionar as rotinas.
+
+- **O que mostra:**
+  
+  - o estado do projeto: branch, conteúdo preparado, se esse conteúdo já foi aprovado e o último push;
+  - o histórico de revisões, com veredito, motivos e link para o relatório;
+  - as rotinas de teste. O conteúdo delas será definido pelo dono; por ora, o lugar fica reservado.
+
+- **O que permite fazer:**
+  
+  - **Revisar**, com as opções "reusar imagem" e "respeitar comentários de supressão", ambas desligadas por padrão.
+  
+  - **Corrigir com:** IA local (marcada por padrão), Claude Code, Codex ou agy. Só aparecem os que estão instalados.
+  
+  - **Publicar**, disponível só com o conteúdo preparado aprovado:
+    
+    - **só commit** (padrão);
+    - commit e push;
+    - commit, push e PR.
+    
+    As opções de push e PR só ficam disponíveis se o usuário tiver permissão de escrita no repositório, consultada
+    pelo `gh`. A mensagem do commit é escrita na página.
+
+- **Rotinas por script:** cada ação roda um script com parâmetros, guardado no repositório (`scripts/`). Assim dá para
+  chamar a mesma rotina fora do painel.
+
+## O histórico: como uma IA sabe o que já aconteceu
+
+Toda ação fica registrada em `~/.local/share/recognitor/<projeto>/historico.jsonl`, venha do painel, do terminal ou do
+MCP:
+
+- **revisão:** árvore, veredito, modo, quem pediu;
+- **correção:** agente, início, fim e resultado;
+- **publicação:** commit, push e link do PR.
+
+O git continua sendo a fonte da verdade (o commit existe? já foi para o remoto?), e o histórico explica o caminho.
+
+- **`recognitor situacao <caminho>`**, também como ferramenta MCP `recognitor.situacao_projeto`, responde numa linha:
+  - se o conteúdo preparado está aprovado;
+  - a última revisão;
+  - a última correção;
+  - a última publicação;
+  - se há commits ainda não publicados.
+- **Regra da skill:** antes de pedir ao dono para revisar ou publicar, a IA consulta essa situação. Se já foi feito,
+  ela não pede de novo.
+
+## A skill
+
+O Recognitor vira uma skill do Claude Code em `skill/SKILL.md`, no repositório, instalada com `recognitor
+instalar-skill`, que cria um link em `~/.claude/skills/recognitor`. A skill diz:
+
+- **quando usar:** antes de qualquer commit, e quando o dono pede para publicar;
+- **como usar:**
+  1. consultar `recognitor situacao`;
+  2. rodar a revisão pela CLI ou pelo MCP;
+  3. se reprovar, levar o relatório ao dono com os candidatos a corrigir;
+- **o que nunca fazer:**
+  - tratar revisão por IA como portão;
+  - fazer commit sem aprovação;
+  - calar achado com comentário no código.
+
 ## Decisões minhas (o dono pode mudar)
 
 - **Nome do repositório:** `recognitor`, privado no GitHub do dono, em `/home/lewis/Projetos/recognitor`.
+
 - **Linguagem:** Java, a mesma do Tantum. Assim o código de `Revisao.java` é reaproveitado, e o dono mantém uma
   linguagem só.
+
 - **Montagem sempre do zero** (`docker build --pull --no-cache`). Existe `--reusar`, mas só se o dono pedir: ele
   aproveita a imagem anterior se ela tiver menos de 24 horas, e o relatório marca isso.
+
 - **Projetos Java:** o runner compila uma cópia com o Maven em modo offline, usando o cache `~/.m2` do dono montado só
   para leitura. Se faltar dependência no cache, o SpotBugs fica INCOMPLETO, com o motivo.
+
 - **Limites:** 20 minutos por utilitário e 60 minutos para a revisão inteira.
+
 - **Linha de base:** aceita pelo dono com um commit no projeto. Esse commit também passa pelo Recognitor, já com a
   linha de base nova.
+
 - **Regras padrão de má prática:**
+  
   - **PMD:** o conjunto `quickstart`, que é a seleção do próprio PMD para más práticas e erros comuns;
   - **Checkstyle:** uma configuração do Recognitor baseada no padrão do Google, sem as regras puramente cosméticas
     que brigam com o estilo dos projetos (indentação de 2 espaços, ordem de imports) e com linha de até 120
     caracteres.
-
+  
   Cada projeto pode trocar as regras.
+
 - **Saída:** fora do projeto, em `~/.local/share/recognitor/`.
+
 - **Claude Code:** o servidor MCP é registrado na configuração do Claude Code só quando o dono autorizar. Até lá,
   basta o comando.
 

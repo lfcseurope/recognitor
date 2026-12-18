@@ -1,0 +1,1 @@
+{"results":[{"check_id":"java.lang.security.audit.formatted-sql-string","path":"/tmp/copia/src/main/java/A.java","start":{"line":10,"col":5},"extra":{"severity":"ERROR","message":"SQL montado por concatenação","lines":"    stmt.execute(\"select * from t where id=\" + id);"}}],"errors":[]}

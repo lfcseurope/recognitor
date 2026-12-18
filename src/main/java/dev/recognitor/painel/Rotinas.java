@@ -1,0 +1,31 @@
+package dev.recognitor.painel;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.util.List;
+
+/** O que o painel aciona. Cada ação longa devolve um texto curto com o resultado. */
+public interface Rotinas {
+
+    /** A situação do projeto (ver Situacao). */
+    ObjectNode situacao() throws IOException;
+
+    /** O histórico do projeto, do mais antigo ao mais novo. */
+    List<JsonNode> historico();
+
+    /** Os agentes instalados (local, claude, codex, agy). */
+    List<String> agentes();
+
+    /** Verdadeiro se o usuário pode fazer push e abrir PR. */
+    boolean podePublicarRemoto();
+
+    /** Revisa o conteúdo preparado. */
+    String revisar(boolean reusar, boolean respeitarSupressoes) throws IOException;
+
+    /** Entrega o último relatório ao agente e, se ele corrigir, revisa de novo. */
+    String corrigir(String agente) throws IOException;
+
+    /** Publica o conteúdo aprovado. */
+    String publicar(String modo, String mensagem) throws IOException;
+}
