@@ -210,4 +210,38 @@ class LancadorTest {
         lancador().revisar(r, new Lancador.Opcoes("dono", false, null, true));
         assertEquals("sim", arg(docker.run(), "--respeitar-supressoes"));
     }
+
+    long builds() {
+        return docker.docker.stream().filter(c -> "build".equals(c.get(1))).count();
+    }
+
+    @Test
+    void reusarComMesmoJarAproveitaImagem() throws IOException {
+        Path r = repoComCommit("p");
+        lancador().revisar(r, new Lancador.Opcoes("dono", true, null, false));
+        lancador().revisar(r, new Lancador.Opcoes("dono", true, null, false));
+        assertEquals(1, builds());
+    }
+
+    @Test
+    void reusarComJarMudadoMontaImagemNova() throws IOException {
+        Path r = repoComCommit("p");
+        lancador().revisar(r, new Lancador.Opcoes("dono", true, null, false));
+        Files.writeString(tmp.resolve("recognitor.jar"), "jar novo, com correções");
+        lancador().revisar(r, new Lancador.Opcoes("dono", true, null, false));
+        assertEquals(2, builds(), "a imagem guardada tem o Recognitor antigo dentro");
+    }
+
+    @Test
+    void worktreeUsaGitComumAprovaNoPrincipal() throws IOException {
+        Path principal = repoComCommit("principal");
+        Path wt = tmp.resolve("pasta-do-worktree");
+        git(principal, "worktree", "add", "-q", "-b", "outra", wt.toString());
+        assertEquals(0, lancador().revisar(wt, new Lancador.Opcoes("dono", false, null, false)));
+        Path montado = DockerFalso.montagem(docker.run(), "/repo/.git");
+        assertEquals(principal.resolve(".git").toRealPath(), montado.toRealPath());
+        String arvore = new Git(new ProcessoExecutor()).arvoreDoIndex(wt);
+        assertTrue(new Aprovacoes(tmp.resolve("dados")).existe(principal, arvore), "a aprovação vale no principal");
+        assertEquals(Lancador.nomeDoProjeto(principal), Lancador.nomeDoProjeto(wt));
+    }
 }

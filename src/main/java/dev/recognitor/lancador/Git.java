@@ -42,9 +42,9 @@ public final class Git {
         return saidaOpcional(repo, "rev-parse", "--verify", "-q", "HEAD").isPresent();
     }
 
-    /** A pasta .git de verdade (absoluta). */
+    /** A pasta .git comum (absoluta): num git worktree, a do repositório principal, que tem os objetos. */
     public Path pastaGit(Path repo) throws IOException {
-        return Path.of(saida(repo, "rev-parse", "--absolute-git-dir"));
+        return Path.of(saida(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"));
     }
 
     /** O commit do remoto de onde o histórico ainda não publicado começa; vazio se não houver remoto. */

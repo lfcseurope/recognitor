@@ -203,8 +203,12 @@ public final class Lancador {
         Path ultima = dados.resolve("ultima-imagem");
         if (o.reusar() && Files.isRegularFile(ultima)) {
             String[] partes = Files.readString(ultima, StandardCharsets.UTF_8).strip().split(" ");
-            boolean recente = partes.length == 2
-                    && Instant.parse(partes[1]).isAfter(Instant.now().minus(VALIDADE_IMAGEM));
+            boolean recente = partes.length == 3
+                    && Instant.parse(partes[1]).isAfter(Instant.now().minus(VALIDADE_IMAGEM))
+                    && partes[2].equals(Imagem.hashDoJar(jar));
+            if (!recente) {
+                out.println("Recognitor: a imagem guardada é antiga ou tem outro Recognitor dentro; montando de novo");
+            }
             if (recente && ex.rodar(List.of("docker", "image", "inspect", partes[0]), contexto, Duration.ofMinutes(1),
                     null).codigo() == 0) {
                 return partes[0];
@@ -218,7 +222,7 @@ public final class Lancador {
             return null;
         }
         if (o.reusar()) {
-            Files.writeString(ultima, tagNova + " " + Instant.now() + "\n");
+            Files.writeString(ultima, tagNova + " " + Instant.now() + " " + Imagem.hashDoJar(jar) + "\n");
         }
         return tagNova;
     }
@@ -287,7 +291,13 @@ public final class Lancador {
     }
 
     /** O nome do projeto: a pasta e a pasta acima dela, como "tantum-codigo". */
-    public static String nomeDoProjeto(Path p) {
+    public static String nomeDoProjeto(Path caminho) {
+        Path p = caminho;
+        try {
+            p = Aprovacoes.identidade(caminho);
+        } catch (IOException e) {
+            p = caminho;
+        }
         Path pai = p.getParent();
         String nome = (pai != null && pai.getFileName() != null ? pai.getFileName() + "-" : "") + p.getFileName();
         return nome.replaceAll("[^\\p{L}\\p{N}._-]+", "-");
