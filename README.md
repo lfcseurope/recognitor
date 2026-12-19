@@ -17,13 +17,44 @@ com o projeto só para leitura. O design completo está em [`docs/design.md`](do
 
 ## Instalar
 
-Requisitos: Java 25, Maven 3.9 e Docker.
+Não há instalador: o Recognitor é um jar com um script de entrada. Requisitos: Linux (ou macOS), git, Java 25,
+Maven 3.9 e Docker, com o seu usuário podendo rodar `docker` sem `sudo`.
+
+### Com um agente de código
+
+Cole o prompt abaixo no agente que você usa (Claude Code, Codex, Antigravity/agy, OpenCode ou outro com acesso ao
+terminal). Ele confere o ambiente, pede licença antes de instalar qualquer coisa e para nas decisões que são suas.
+
+```text
+Instale o Recognitor (https://github.com/lfcseurope/recognitor) nesta máquina. Regras: não use sudo nem instale
+pacotes do sistema sem me perguntar antes; não instale trava, skill ou MCP sem o meu "sim"; mostre o comando antes
+de qualquer passo que mude o sistema; se algo falhar, pare e me mostre o erro.
+
+1. Confira o ambiente e me mostre o que falta: git; Java 25 (java -version); Maven 3.9 ou mais novo (mvn -v);
+   Docker rodando e utilizável sem sudo (docker info); ~/.local/bin no PATH. Para o que faltar, proponha a forma de
+   instalar própria deste sistema e espere a minha resposta.
+2. Clone o repositório em ~/Projetos/recognitor (ou na pasta que eu indicar) e rode: mvn -q package -DskipTests
+3. Crie o link: ln -sfn ~/Projetos/recognitor/bin/recognitor ~/.local/bin/recognitor
+4. Confira com: recognitor projetos   (deve responder sem erro, mesmo sem projetos)
+5. Me pergunte, um por um, se quero:
+   a) ligar o Recognitor como servidor MCP neste agente. O servidor é stdio, com o comando: recognitor mcp
+      Use o jeito de configurar MCP deste agente (no Claude Code: claude mcp add recognitor -- recognitor mcp);
+   b) instalar a skill (só no Claude Code): recognitor instalar-skill
+   c) preparar algum projeto agora: recognitor iniciar <caminho>  (a linha de base é decisão minha: não use --sim)
+6. No fim, me diga o que foi instalado, onde, e o que ficou de fora.
+```
+
+### À mão
 
 ```bash
+git clone https://github.com/lfcseurope/recognitor ~/Projetos/recognitor
 cd ~/Projetos/recognitor
 mvn -q package -DskipTests
-ln -s ~/Projetos/recognitor/bin/recognitor ~/.local/bin/recognitor
+ln -sfn ~/Projetos/recognitor/bin/recognitor ~/.local/bin/recognitor
+recognitor projetos            # confere a instalação
 ```
+
+Para atualizar o próprio Recognitor: `git pull && mvn -q package -DskipTests` na pasta do repositório.
 
 ## Usar
 
@@ -66,6 +97,30 @@ Instala os ganchos `pre-commit` e `pre-push`:
 Os ganchos só conferem o registro, em menos de um segundo; não rodam a revisão. Quem tem acesso à máquina consegue
 pular a trava, por isso ela protege contra esquecimento e contra agentes. Contra pessoas, a proteção vai ser uma
 verificação obrigatória no servidor (próximo passo, quando houver equipe).
+
+## O que cada utilitário verifica
+
+| Utilitário | O que olha | O que procura |
+|---|---|---|
+| **Semgrep** | código-fonte, várias linguagens; regras `p/default` do registro | padrões de código inseguro: injeção (SQL, comando, caminho), XSS, desserialização insegura, criptografia fraca, uso perigoso de APIs e frameworks. Comentários `nosemgrep` não calam achado |
+| **Trivy** | o projeto como sistema de arquivos | dependências com CVE conhecida (pom.xml, package-lock.json e outros manifestos), configuração arriscada de infraestrutura (Dockerfile, Compose, Kubernetes, Terraform) e segredos, inclusive em pastas de teste |
+| **Bearer** | código-fonte (Java, JavaScript/TypeScript, Python, Go, Ruby, PHP) | dados sensíveis e pessoais indo para log, para terceiros ou para armazenamento sem proteção, e falhas de segurança do OWASP Top 10 |
+| **TruffleHog** | os arquivos e o histórico do git ainda não publicado | segredos (chaves de API, tokens, senhas, chaves privadas), com centenas de detectores, sem testar a chave na internet. A saída bruta nunca é gravada |
+| **Checkstyle** | código Java; regras derivadas do `google_checks.xml` da mesma versão | nomes, imports (sem `*`), chaves em `if`/`for`, linhas de até 120 caracteres, ordem e formatação de declarações. Indentação, ordem de imports e Javadoc obrigatório ficam de fora |
+| **PMD** | código Java; regras `rulesets/java/quickstart.xml` | más práticas e erros comuns: comparação de strings com o literal no fim, variáveis e imports sem uso, blocos vazios, estruturas desnecessariamente complexas |
+| **SpotBugs** | bytecode Java, compilado na hora com Maven sem rede | bugs prováveis: possível `NullPointerException`, recurso não fechado, exposição de estado interno, comparação errada, problemas de concorrência |
+
+Cada achado entra numa categoria (segredo, segurança, configuração, dependência, má prática ou bug), e é a régua
+abaixo que decide o veredito.
+
+## Versões dos utilitários
+
+Não há comando separado de atualização. A cada revisão, a imagem é montada do zero (`docker build --pull
+--no-cache`) com a última versão publicada de cada utilitário, as regras do Semgrep e as bases de vulnerabilidades
+do Trivy do dia. As versões usadas saem na linha `Utilitários:` do resumo e no cabeçalho do relatório.
+
+`--reusar` aproveita a imagem da última revisão, se ela tiver menos de 24 horas e o mesmo jar do Recognitor. É mais
+rápido, mas os utilitários podem não estar na última versão, e o relatório avisa.
 
 ## O que reprova (a régua)
 
@@ -143,9 +198,10 @@ commit: ele mostra os comandos para preparar, revisar e publicar. Uma revisão i
 
 Daí em diante, só o que é novo reprova. Segredos e dependências críticas nunca entram na linha de base.
 
-## Ligar no Claude Code (MCP)
+## Ligar num agente (MCP)
 
-Só com o "sim" do dono:
+Só com o "sim" do dono. O servidor é stdio, com o comando `recognitor mcp`; cada agente tem o seu jeito de
+configurar. No Claude Code:
 
 ```bash
 claude mcp add recognitor -- recognitor mcp
