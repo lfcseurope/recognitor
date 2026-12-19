@@ -310,7 +310,7 @@ que o desenvolvedor decide o que fazer, por isso ela sempre oferece todas as op�
 
 - **O que permite fazer:**
   
-  - **Revisar**, com as opções "reusar imagem" e "respeitar comentários de supressão", ambas desligadas por padrão.
+  - **Revisar**, com a opção "respeitar comentários de supressão", desligada por padrão.
   
   - **Corrigir com:** IA local (marcada por padrão), Claude Code, Codex ou agy. Só aparecem os que estão instalados.
   
@@ -368,8 +368,11 @@ instalar-skill`, que cria um link em `~/.claude/skills/recognitor`. A skill diz:
 - **Linguagem:** Java, a mesma do Tantum. Assim o código de `Revisao.java` é reaproveitado, e o dono mantém uma
   linguagem só.
 
-- **Montagem sempre do zero** (`docker build --pull --no-cache`). Existe `--reusar`, mas só se o dono pedir: ele
-  aproveita a imagem anterior se ela tiver menos de 24 horas, e o relatório marca isso.
+- **Imagem guardada, atualizada por comando** (mudou em 19/12/2026; antes era montada do zero a cada revisão). Montar
+  a cada revisão enchia o disco com cache de build e trocava as regras sem o dono decidir, o que pode barrar código
+  que outra ferramenta da equipe ainda aceita. `recognitor versoes` compara a imagem com as últimas versões
+  publicadas; `recognitor atualizar` monta do zero (`--pull --no-cache`) e apaga a anterior. A camada do jar é refeita
+  sozinha quando o Recognitor muda. `--reusar` ficou sem efeito.
 
 - **Projetos Java:** o runner compila uma cópia com o Maven em modo offline, usando o cache `~/.m2` do dono montado só
   para leitura. Se faltar dependência no cache, o SpotBugs fica INCOMPLETO, com o motivo.

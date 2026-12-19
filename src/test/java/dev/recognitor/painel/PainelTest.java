@@ -164,7 +164,7 @@ class PainelTest {
         assertTrue(html.contains("name=\"agente\" value=\"local\" checked"), "IA local marcada");
         assertTrue(html.contains("name=\"modo\" value=\"commit\" checked"), "só commit marcado");
         assertTrue(html.contains("id=\"respeitar\" type=\"checkbox\">"), "supressão desmarcada");
-        assertTrue(html.contains("id=\"reusar\" type=\"checkbox\">"), "reusar desmarcado");
+        assertFalse(html.contains("id=\"reusar\""), "a imagem só muda com recognitor atualizar");
         assertFalse(html.contains("{{"), "sem marcador sobrando");
     }
 }

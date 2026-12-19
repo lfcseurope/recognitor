@@ -12,7 +12,7 @@ Quem decide não é um modelo de IA. São 7 utilitários e uma régua fixa:
 - PMD
 - SpotBugs (o sucessor do FindBugs)
 
-A cada revisão, a imagem Docker é montada na hora, com a última versão de cada utilitário. A análise roda sem rede,
+Os utilitários ficam numa imagem Docker guardada, que só muda quando você pede (`recognitor atualizar`). A análise roda sem rede,
 com o projeto só para leitura. O design completo está em [`docs/design.md`](docs/design.md).
 
 ## Instalar
@@ -61,7 +61,6 @@ Para atualizar o próprio Recognitor: `git pull && mvn -q package -DskipTests` n
 ```bash
 git add -A                        # o Recognitor analisa exatamente o que está preparado
 recognitor .                      # monta a imagem, analisa e mostra o resumo
-recognitor . --reusar             # reaproveita a imagem de menos de 24 horas (o relatório avisa)
 recognitor . --commit HEAD        # analisa um commit que já existe
 ```
 
@@ -115,12 +114,23 @@ abaixo que decide o veredito.
 
 ## Versões dos utilitários
 
-Não há comando separado de atualização. A cada revisão, a imagem é montada do zero (`docker build --pull
---no-cache`) com a última versão publicada de cada utilitário, as regras do Semgrep e as bases de vulnerabilidades
-do Trivy do dia. As versões usadas saem na linha `Utilitários:` do resumo e no cabeçalho do relatório.
+Os utilitários só mudam quando você pede, como no `apt`:
 
-`--reusar` aproveita a imagem da última revisão, se ela tiver menos de 24 horas e o mesmo jar do Recognitor. É mais
-rápido, mas os utilitários podem não estar na última versão, e o relatório avisa.
+```bash
+recognitor versoes      # versão de cada utilitário na imagem e a última publicada (GitHub e PyPI); não muda nada
+recognitor atualizar    # monta a imagem nova, mostra o que mudou e apaga a anterior
+```
+
+- **A imagem guardada:** `recognitor-utilitarios:atual` tem os 7 utilitários, as regras do Semgrep e as bases do
+  Trivy do dia em que foi montada. `recognitor:atual` é uma camada fina por cima, com o jar do Recognitor.
+- **A revisão** usa essa imagem e não monta nada; a primeira revisão numa máquina nova monta uma. Quando o próprio
+  Recognitor muda, só a camada do jar é refeita, em segundos, sem tocar nos utilitários.
+- **O `atualizar`** monta do zero (`--pull --no-cache`). Se falhar, a imagem anterior continua valendo. Ele também
+  apaga as imagens que versões antigas do Recognitor montavam a cada revisão (`recognitor:<data>`).
+- **Ficar numa versão:** regras novas podem barrar código que outra ferramenta da equipe (um SonarQube, por exemplo)
+  ainda aceita. Enquanto você não rodar `atualizar`, as revisões continuam com as mesmas versões e as mesmas regras.
+
+As versões usadas saem na linha `Utilitários:` do resumo, junto com a data da imagem, e no cabeçalho do relatório.
 
 ## O que reprova (a régua)
 

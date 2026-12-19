@@ -10,6 +10,7 @@ import dev.recognitor.comum.Executor;
 import dev.recognitor.comum.ProcessoExecutor;
 import dev.recognitor.lancador.Aprovacoes;
 import dev.recognitor.lancador.Git;
+import dev.recognitor.lancador.ImagemLocal;
 import dev.recognitor.lancador.Lancador;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -51,13 +52,13 @@ class FluxoCompletoIntegracaoTest {
         return tmp.resolve("dados");
     }
 
+    /** As imagens deste teste têm nome próprio, para nunca tocar na imagem que o dono usa. */
+    static final String IMAGEM = "recognitor-teste";
+
     @AfterAll
     static void removerImagem() throws IOException {
-        Path ultima = dados().resolve("ultima-imagem");
-        if (Files.exists(ultima)) {
-            String tag = Files.readString(ultima).strip().split(" ")[0];
-            EX.rodar(List.of("docker", "rmi", "-f", tag), tmp, Duration.ofMinutes(2), null);
-        }
+        EX.rodar(List.of("docker", "rmi", "-f", IMAGEM + ":atual", IMAGEM + "-utilitarios:atual"), tmp,
+                Duration.ofMinutes(2), null);
     }
 
     static void escrever(Path raiz, String rel, String conteudo) throws IOException {
@@ -96,9 +97,10 @@ class FluxoCompletoIntegracaoTest {
             """;
 
     static int revisar(Path projeto, ByteArrayOutputStream mensagens) {
-        return new Lancador(EX, dados(), Path.of("target/recognitor.jar").toAbsolutePath(),
-                new PrintStream(mensagens, true, StandardCharsets.UTF_8))
-                .revisar(projeto, new Lancador.Opcoes("teste", true, null, false));
+        Path jar = Path.of("target/recognitor.jar").toAbsolutePath();
+        PrintStream out = new PrintStream(mensagens, true, StandardCharsets.UTF_8);
+        return new Lancador(EX, dados(), out, new ImagemLocal(EX, dados(), jar, out, IMAGEM))
+                .revisar(projeto, new Lancador.Opcoes("teste", false, null, false));
     }
 
     static Path pastaDoRelatorio(String saida) {

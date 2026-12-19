@@ -7,11 +7,9 @@ import dev.recognitor.comum.ProcessoExecutor;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -27,11 +25,8 @@ public final class Lancador {
     /** Código de saída para erro do próprio Recognitor. */
     public static final int ERRO = 3;
 
-    private static final Duration PRAZO_BUILD = Duration.ofMinutes(40);
     private static final Duration PRAZO_RUN = Duration.ofMinutes(65);
-    private static final Duration VALIDADE_IMAGEM = Duration.ofHours(24);
     private static final DateTimeFormatter PASTA = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm");
-    private static final DateTimeFormatter CARIMBO = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final DateTimeFormatter TELA = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -39,7 +34,7 @@ public final class Lancador {
      * As opções da revisão.
      *
      * @param solicitante quem pediu (dono, claude-code, tantum…)
-     * @param reusar aproveita a última imagem de menos de 24 horas
+     * @param reusar sem efeito: a revisão sempre usa a imagem guardada (recognitor atualizar a renova)
      * @param commit analisa um commit existente em vez do que está preparado; null para o preparado
      * @param respeitarSupressoes se o Semgrep respeita os comentários nosemgrep (padrão: não)
      */
@@ -66,9 +61,9 @@ public final class Lancador {
 
     private final Executor ex;
     private final Path dados;
-    private final Path jar;
     private final PrintStream out;
     private final Git git;
+    private final ImagemLocal imagem;
 
     /**
      * Cria o lançador.
@@ -79,9 +74,14 @@ public final class Lancador {
      * @param out onde sai o resumo
      */
     public Lancador(Executor ex, Path dados, Path jar, PrintStream out) {
+        this(ex, dados, out, new ImagemLocal(ex, dados, jar, out, "recognitor"));
+    }
+
+    /** Cria o lançador com a imagem dada (os testes de integração usam outro nome de imagem). */
+    public Lancador(Executor ex, Path dados, PrintStream out, ImagemLocal imagem) {
+        this.imagem = imagem;
         this.ex = ex;
         this.dados = dados;
-        this.jar = jar;
         this.out = out;
         this.git = new Git(ex);
     }
@@ -143,26 +143,16 @@ public final class Lancador {
             Path saida = novaPastaDeSaida(nome);
             progresso.saida(saida);
             progresso.fase("montando");
-            Path contexto = Files.createTempDirectory("recognitor-contexto");
-            temporarios.add(contexto);
-            String tag = imagem(o, contexto);
+            String tag = imagem.paraRevisao();
             if (tag == null) {
                 return ERRO;
             }
-            boolean reusada = !tag.equals(tagNova);
-            try {
-                Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
-                Docker.Run run = new Docker.Run(tag, alvo.pasta(), Files.isDirectory(m2) ? m2 : null, alvo.pastaGit(),
-                        alvo.base(), saida, usuario(), o.solicitante(), nome, alvo.arvore(),
-                        o.respeitarSupressoes());
-                progresso.fase("analisando");
-                Executor.Resultado r = ex.rodar(Docker.comandoRun(run), p, PRAZO_RUN, null);
-                return resultado(p, saida, alvo.arvore(), r, reusada);
-            } finally {
-                if (!o.reusar()) {
-                    ex.rodar(List.of("docker", "rmi", "-f", tag), p, Duration.ofMinutes(2), null);
-                }
-            }
+            Path m2 = Path.of(System.getProperty("user.home"), ".m2", "repository");
+            Docker.Run run = new Docker.Run(tag, alvo.pasta(), Files.isDirectory(m2) ? m2 : null, alvo.pastaGit(),
+                    alvo.base(), saida, usuario(), o.solicitante(), nome, alvo.arvore(), o.respeitarSupressoes());
+            progresso.fase("analisando");
+            Executor.Resultado r = ex.rodar(Docker.comandoRun(run), p, PRAZO_RUN, null);
+            return resultado(p, saida, alvo.arvore(), r);
         } finally {
             for (Path t : temporarios) {
                 apagar(t);
@@ -194,42 +184,11 @@ public final class Lancador {
         return new Alvo(export, arvore, git.pastaGit(p), git.baseDoHistorico(p).orElse(""));
     }
 
-    private String tagNova;
     private String origem = "cli";
     private boolean respeitarSupressoes;
     private Progresso progresso = Progresso.NENHUM;
 
-    private String imagem(Opcoes o, Path contexto) throws IOException {
-        tagNova = "recognitor:" + LocalDateTime.now().format(CARIMBO);
-        Path ultima = dados.resolve("ultima-imagem");
-        if (o.reusar() && Files.isRegularFile(ultima)) {
-            String[] partes = Files.readString(ultima, StandardCharsets.UTF_8).strip().split(" ");
-            boolean recente = partes.length == 3
-                    && Instant.parse(partes[1]).isAfter(Instant.now().minus(VALIDADE_IMAGEM))
-                    && partes[2].equals(Imagem.hashDoJar(jar));
-            if (!recente) {
-                out.println("Recognitor: a imagem guardada é antiga ou tem outro Recognitor dentro; montando de novo");
-            }
-            if (recente && ex.rodar(List.of("docker", "image", "inspect", partes[0]), contexto, Duration.ofMinutes(1),
-                    null).codigo() == 0) {
-                return partes[0];
-            }
-        }
-        Imagem.prepararContexto(jar, contexto);
-        out.println("Recognitor: montando a imagem com a última versão dos utilitários (leva alguns minutos)…");
-        Executor.Resultado r = ex.rodar(Imagem.comandoBuild(tagNova, contexto), contexto, PRAZO_BUILD, null);
-        if (r.estourou() || r.codigo() != 0) {
-            out.println("Recognitor: a imagem não montou: " + r.stderrFim().strip());
-            return null;
-        }
-        if (o.reusar()) {
-            Files.writeString(ultima, tagNova + " " + Instant.now() + " " + Imagem.hashDoJar(jar) + "\n");
-        }
-        return tagNova;
-    }
-
-    private int resultado(Path p, Path saida, String arvore, Executor.Resultado r, boolean reusada)
-            throws IOException {
+    private int resultado(Path p, Path saida, String arvore, Executor.Resultado r) throws IOException {
         Path veredito = saida.resolve("veredito.json");
         if (r.estourou() || !Files.isRegularFile(veredito)) {
             out.println("Recognitor: o runner não terminou (código " + r.codigo() + "): " + r.stderrFim().strip());
@@ -244,20 +203,20 @@ public final class Lancador {
         if (codigo == 0 && !"sem-git".equals(arvore)) {
             new Aprovacoes(dados).gravar(p, arvore, saida.resolve("relatorio.md"));
         }
-        resumo(p, saida, reusada);
+        resumo(p, saida);
         return codigo;
     }
 
-    private void resumo(Path p, Path saida, boolean reusada) throws IOException {
+    private void resumo(Path p, Path saida) throws IOException {
         JsonNode rel = JSON.readTree(saida.resolve("relatorio.json").toFile());
         out.println("Recognitor — " + p + " — " + LocalDateTime.now().format(TELA));
         List<String> versoes = new ArrayList<>();
         rel.path("execucoes").forEach(e -> versoes.add(e.path("utilitario").asText() + " "
                 + e.path("versao").asText()));
         out.println("Utilitários: " + String.join(" · ", versoes));
-        if (reusada) {
-            out.println("Atenção: imagem reusada; os utilitários podem não estar na última versão");
-        }
+        imagem.estado().ifPresent(e -> out.println("Imagem dos utilitários de "
+                + e.quando().replace('T', ' ').replaceAll("\\..*", "")
+                + " (recognitor versoes mostra o que há de novo)"));
         out.println("Veredito: " + rel.path("veredito").asText());
         Map<String, Integer> porSeveridade = new TreeMap<>();
         int segredos = 0;
