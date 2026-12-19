@@ -22,7 +22,8 @@ import org.junit.jupiter.api.io.TempDir;
 @Tag("docker")
 class ImagemIntegracaoTest {
 
-    static final String TAG = "recognitor:teste-imagem";
+    static final String TAG = "recognitor-teste-imagem:atual";
+    static final String BASE = "recognitor-teste-imagem-utilitarios:atual";
     static final Executor EX = new ProcessoExecutor();
     static Executor.Resultado build;
 
@@ -31,15 +32,21 @@ class ImagemIntegracaoTest {
 
     @BeforeAll
     static void montar() throws Exception {
-        Imagem.prepararContexto(Path.of("target/recognitor.jar"), contexto);
+        Path utilitarios = Files.createDirectories(contexto.resolve("utilitarios"));
+        Path revisao = Files.createDirectories(contexto.resolve("revisao"));
+        Imagem.prepararContextoUtilitarios(utilitarios);
+        Imagem.prepararContextoRevisao(Path.of("target/recognitor.jar"), revisao);
         long t = System.nanoTime();
-        build = EX.rodar(Imagem.comandoBuild(TAG, contexto), contexto, Duration.ofMinutes(40), null);
+        build = EX.rodar(Imagem.comandoBuild(BASE, utilitarios), contexto, Duration.ofMinutes(40), null);
+        if (build.codigo() == 0) {
+            build = EX.rodar(Imagem.comandoBuildRevisao(TAG, BASE, revisao), contexto, Duration.ofMinutes(5), null);
+        }
         System.out.println("[ImagemIntegracaoTest] construção levou " + (System.nanoTime() - t) / 1_000_000_000 + " s");
     }
 
     @AfterAll
     static void remover() throws Exception {
-        EX.rodar(List.of("docker", "rmi", "-f", TAG), contexto, Duration.ofMinutes(2), null);
+        EX.rodar(List.of("docker", "rmi", "-f", TAG, BASE), contexto, Duration.ofMinutes(2), null);
     }
 
     static String rodar(Path saida, String... args) throws Exception {

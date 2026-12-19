@@ -29,8 +29,7 @@ ou a ferramenta MCP `recognitor.situacao_projeto` (`{"caminho": "<caminho absolu
 Prepare o conteúdo (`git add`) e rode:
 
 ```bash
-recognitor <caminho>                    # imagem nova, utilitários na última versão
-recognitor <caminho> --reusar           # mais rápido; o relatório avisa
+recognitor <caminho>                    # usa a imagem guardada dos utilitários
 ```
 
 ou a ferramenta MCP `recognitor.revisar` (devolve um id; acompanhe com `recognitor.situacao`).

@@ -1,4 +1,4 @@
-# Recognitor: imagem montada na hora, a cada revisão, com a última versão de cada utilitário.
+# Recognitor: a imagem dos utilitários, montada no recognitor atualizar com a última versão de cada um.
 FROM eclipse-temurin:25-jdk
 
 ARG MAVEN_VERSAO=3.9.12
@@ -14,7 +14,6 @@ RUN apt-get update \
 COPY instalar-utilitarios.sh checkstyle-recognitor.py settings-offline.xml trivy-secret.yaml /opt/recognitor/
 RUN bash /opt/recognitor/instalar-utilitarios.sh
 
-COPY recognitor.jar /opt/recognitor/recognitor.jar
 # Nunca roda como root: o lançador ainda troca para o usuário do dono (--user), mas a imagem já nasce sem root.
 RUN useradd --system --uid 10001 --create-home --home-dir /home/recognitor recognitor
 USER recognitor

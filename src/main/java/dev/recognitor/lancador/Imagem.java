@@ -31,32 +31,46 @@ public final class Imagem {
         }
     }
 
-    /**
-     * Prepara a pasta de contexto do docker build.
-     *
-     * @param jar o jar do Recognitor que vai para dentro da imagem
-     * @param destino a pasta (vazia) do contexto
-     */
-    public static void prepararContexto(Path jar, Path destino) {
+    /** Prepara a pasta de contexto da imagem dos utilitários (sem o jar). */
+    public static void prepararContextoUtilitarios(Path destino) {
         try {
             Files.createDirectories(destino);
             for (String a : ARQUIVOS) {
-                try (InputStream in = Imagem.class.getResourceAsStream("/imagem/" + a)) {
-                    if (in == null) {
-                        throw new IOException("recurso ausente: imagem/" + a);
-                    }
-                    Files.copy(in, destino.resolve(a), StandardCopyOption.REPLACE_EXISTING);
-                }
+                copiarRecurso(a, destino.resolve(a));
             }
+        } catch (IOException e) {
+            throw new UncheckedIOException("não consegui preparar o contexto da imagem", e);
+        }
+    }
+
+    /** Prepara a pasta de contexto da camada do Recognitor: o Dockerfile.revisao e o jar. */
+    public static void prepararContextoRevisao(Path jar, Path destino) {
+        try {
+            Files.createDirectories(destino);
+            copiarRecurso("Dockerfile.revisao", destino.resolve("Dockerfile"));
             Files.copy(jar, destino.resolve("recognitor.jar"), StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException e) {
             throw new UncheckedIOException("não consegui preparar o contexto da imagem", e);
         }
     }
 
-    /** O comando que monta a imagem do zero, puxando a base de novo e sem cache. */
+    private static void copiarRecurso(String nome, Path destino) throws IOException {
+        try (InputStream in = Imagem.class.getResourceAsStream("/imagem/" + nome)) {
+            if (in == null) {
+                throw new IOException("recurso ausente: imagem/" + nome);
+            }
+            Files.copy(in, destino, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** O comando que monta a imagem dos utilitários do zero, puxando a base de novo e sem cache. */
     public static List<String> comandoBuild(String tag, Path contexto) {
         return List.of("docker", "build", "--pull", "--no-cache", "-q", "-t", tag, contexto.toString());
+    }
+
+    /** O comando que monta a camada do Recognitor sobre a imagem local dos utilitários (nada a puxar). */
+    public static List<String> comandoBuildRevisao(String tag, String base, Path contexto) {
+        return List.of("docker", "build", "-q", "--build-arg", "BASE=" + base, "-t", tag, contexto.toString());
     }
 
     /** O SHA-256 do jar, para saber se uma imagem guardada tem este mesmo Recognitor dentro. */

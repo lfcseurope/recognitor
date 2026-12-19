@@ -1,0 +1,5 @@
+# A camada do Recognitor sobre a imagem dos utilitários: refeita quando o jar muda, sem mexer nos utilitários.
+ARG BASE
+FROM ${BASE}
+COPY recognitor.jar /opt/recognitor/recognitor.jar
+USER recognitor
