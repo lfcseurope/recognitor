@@ -106,7 +106,6 @@ public final class ServidorMcp {
                 + " preparado no git) e devolve um id na hora. Leva minutos.", "caminho", "Caminho absoluto do projeto",
                 true);
         revisar.putObject("solicitante").put("type", "string");
-        revisar.putObject("reusar").put("type", "boolean");
         ferramenta(lista, "recognitor.situacao", "Situação de uma revisão: montando, analisando, terminou ou erro.",
                 "id", "O id devolvido por recognitor.revisar", true);
         ObjectNode props = ferramenta(lista, "recognitor.relatorio", "Lê o relatório de uma revisão, com filtros.",

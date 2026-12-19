@@ -5,6 +5,10 @@ import dev.recognitor.lancador.Aprovacoes;
 import dev.recognitor.lancador.Conferir;
 import dev.recognitor.lancador.Git;
 import dev.recognitor.lancador.Imagem;
+import dev.recognitor.lancador.ImagemLocal;
+import dev.recognitor.lancador.OcupadoException;
+import dev.recognitor.lancador.TravaUnica;
+import dev.recognitor.lancador.UltimasVersoes;
 import dev.recognitor.lancador.Iniciar;
 import dev.recognitor.lancador.Projetos;
 import dev.recognitor.lancador.Lancador;
@@ -44,13 +48,15 @@ public final class Recognitor {
     private static final String USO =
             """
             uso:
-              recognitor <caminho> [--reusar] [--commit <ref>] [--solicitante <quem>] [--respeitar-supressoes]
+              recognitor <caminho> [--commit <ref>] [--solicitante <quem>] [--respeitar-supressoes]
               recognitor corrigir <caminho> [--agente local|claude|codex|agy] [--relatorio <pasta>]
               recognitor publicar <caminho> --mensagem <texto> [--modo commit|push|pr]
               recognitor painel <caminho> [--porta <n>]                                 abre o painel
               recognitor instalar-skill                                                 skill do Claude Code
               recognitor situacao <caminho> [--json]                                    o que já foi feito
               recognitor projetos [--json]                                              projetos já revisados
+              recognitor versoes                                                        versões atuais e disponíveis
+              recognitor atualizar                                                      atualiza os utilitários
               recognitor iniciar <caminho> [--sim] [--trava]                            prepara um projeto novo
               recognitor instalar-trava <caminho>                                       nenhum commit sem revisão
               recognitor conferir --index | --push                                      usado pelos ganchos do git
@@ -81,6 +87,8 @@ public final class Recognitor {
                 case "instalar-trava" -> instalarTrava(resto);
                 case "situacao" -> situacao(resto);
                 case "projetos" -> projetos(resto);
+                case "versoes" -> versoes();
+                case "atualizar" -> atualizar();
                 case "iniciar" -> iniciar(resto);
                 case "corrigir" -> corrigir(resto);
                 case "publicar" -> publicar(resto);
@@ -213,6 +221,25 @@ public final class Recognitor {
         boolean json = args.length > 1 && "--json".equals(args[1]);
         System.out.println(json ? s.toPrettyString() : s.path("resumo").asText());
         return 0;
+    }
+
+    private static ImagemLocal imagemLocal() {
+        return new ImagemLocal(new ProcessoExecutor(), Lancador.pastaDeDados(), Imagem.jarAtual(), System.out,
+                "recognitor");
+    }
+
+    private static int versoes() throws IOException {
+        UltimasVersoes.mostrar(imagemLocal().estado(), UltimasVersoes.buscar(UltimasVersoes.http()), System.out);
+        return 0;
+    }
+
+    private static int atualizar() throws IOException {
+        try (TravaUnica _ = TravaUnica.adquirir(Lancador.pastaDeDados(), "atualizar")) {
+            return imagemLocal().atualizar();
+        } catch (OcupadoException e) {
+            System.out.println("Recognitor: há uma revisão em andamento: " + e.getMessage() + "; tente depois");
+            return Runner.ERRO;
+        }
     }
 
     private static int projetos(String[] args) {

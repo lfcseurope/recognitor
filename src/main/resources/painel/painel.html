@@ -52,7 +52,7 @@
 
   <section>
     <h2>Revisar</h2>
-    <label><input id="reusar" type="checkbox"> reusar a última imagem (mais rápido; utilitários podem estar desatualizados)</label>
+    <p class="dica">Usa a imagem dos utilitários guardada; para trocar de versão: <code>recognitor atualizar</code>.</p>
     <label><input id="respeitar" type="checkbox"> respeitar comentários de supressão (nosemgrep) — padrões da contratante</label>
     <p><button id="bt-revisar">Revisar o conteúdo preparado</button></p>
   </section>
@@ -200,7 +200,7 @@ async function acao(caminho, corpo) {
 }
 
 $("bt-revisar").onclick = () => acao("/revisar",
-  { reusar: $("reusar").checked, respeitar_supressoes: $("respeitar").checked });
+  { respeitar_supressoes: $("respeitar").checked });
 $("bt-corrigir").onclick = () => acao("/corrigir",
   { agente: document.querySelector("input[name=agente]:checked").value });
 $("bt-publicar").onclick = () => {

@@ -38,7 +38,10 @@ class LancadorTest {
                 return real.rodar(comando, dir, prazo, stdout);
             }
             docker.add(comando);
-            if ("run".equals(comando.get(1))) {
+            if (stdout != null) {
+                Files.writeString(stdout, comando.contains("cat") ? "{\"semgrep\":\"1.0\"}" : "sha256:x");
+            }
+            if ("run".equals(comando.get(1)) && !comando.contains("--entrypoint")) {
                 Path projeto = montagem(comando, "/trabalho/projeto");
                 try (Stream<Path> s = Files.walk(projeto)) {
                     s.filter(Files::isRegularFile).forEach(p -> arquivosVistos.add(projeto.relativize(p).toString()));
@@ -54,7 +57,8 @@ class LancadorTest {
         }
 
         List<String> run() {
-            return docker.stream().filter(c -> "run".equals(c.get(1))).findFirst().orElseThrow();
+            return docker.stream().filter(c -> "run".equals(c.get(1)) && !c.contains("--entrypoint")).findFirst()
+                    .orElseThrow();
         }
 
         static Path montagem(List<String> cmd, String destino) {
@@ -179,14 +183,6 @@ class LancadorTest {
     }
 
     @Test
-    void imagemMontadaDoZeroRemovidaNoFim() throws IOException {
-        Path r = repoComCommit("p");
-        lancador().revisar(r, new Lancador.Opcoes("dono", false, null, false));
-        assertTrue(docker.docker.get(0).containsAll(List.of("build", "--pull", "--no-cache")));
-        assertEquals("rmi", docker.docker.get(docker.docker.size() - 1).get(1));
-    }
-
-    @Test
     void codigoDeSaidaVemDoVeredito() throws IOException {
         Path r = repoComCommit("p");
         docker.codigoVeredito = 1;
@@ -211,27 +207,6 @@ class LancadorTest {
         assertEquals("sim", arg(docker.run(), "--respeitar-supressoes"));
     }
 
-    long builds() {
-        return docker.docker.stream().filter(c -> "build".equals(c.get(1))).count();
-    }
-
-    @Test
-    void reusarComMesmoJarAproveitaImagem() throws IOException {
-        Path r = repoComCommit("p");
-        lancador().revisar(r, new Lancador.Opcoes("dono", true, null, false));
-        lancador().revisar(r, new Lancador.Opcoes("dono", true, null, false));
-        assertEquals(1, builds());
-    }
-
-    @Test
-    void reusarComJarMudadoMontaImagemNova() throws IOException {
-        Path r = repoComCommit("p");
-        lancador().revisar(r, new Lancador.Opcoes("dono", true, null, false));
-        Files.writeString(tmp.resolve("recognitor.jar"), "jar novo, com correções");
-        lancador().revisar(r, new Lancador.Opcoes("dono", true, null, false));
-        assertEquals(2, builds(), "a imagem guardada tem o Recognitor antigo dentro");
-    }
-
     @Test
     void worktreeUsaGitComumAprovaNoPrincipal() throws IOException {
         Path principal = repoComCommit("principal");
@@ -253,5 +228,49 @@ class LancadorTest {
         assertEquals(1, lista.size(), lista.toString());
         assertEquals(r.toRealPath().toString(), lista.get(0).caminho());
         assertEquals("APROVADO", lista.get(0).ultimoVeredito());
+    }
+
+    List<List<String>> builds() {
+        return docker.docker.stream().filter(c -> "build".equals(c.get(1))).toList();
+    }
+
+    @Test
+    void primeiraRevisaoMontaUtilitariosDepoisCamadaDoJar() throws IOException {
+        Path r = repoComCommit("p");
+        lancador().revisar(r, new Lancador.Opcoes("dono", false, null, false));
+        List<List<String>> b = builds();
+        assertEquals(2, b.size(), b.toString());
+        assertTrue(b.get(0).containsAll(List.of("--pull", "--no-cache")), b.get(0).toString());
+        assertTrue(b.get(1).contains("BASE=recognitor-utilitarios:atual"), b.get(1).toString());
+        assertFalse(b.get(1).contains("--pull"), "a base é local: nada a puxar");
+        assertTrue(docker.run().contains("recognitor:atual"), docker.run().toString());
+    }
+
+    @Test
+    void revisaoNaoApagaImagem() throws IOException {
+        Path r = repoComCommit("p");
+        lancador().revisar(r, new Lancador.Opcoes("dono", false, null, false));
+        assertTrue(docker.docker.stream().noneMatch(c -> c.contains("rmi") && c.contains("recognitor:atual")),
+                docker.docker.toString());
+    }
+
+    @Test
+    void segundaRevisaoNaoMontaNada() throws IOException {
+        Path r = repoComCommit("p");
+        lancador().revisar(r, new Lancador.Opcoes("dono", false, null, false));
+        lancador().revisar(r, new Lancador.Opcoes("dono", false, null, false));
+        assertEquals(2, builds().size(), "os utilitários só mudam com recognitor atualizar");
+    }
+
+    @Test
+    void jarMudadoSoRemontaCamadaDoJar() throws IOException {
+        Path r = repoComCommit("p");
+        lancador().revisar(r, new Lancador.Opcoes("dono", false, null, false));
+        Files.writeString(tmp.resolve("recognitor.jar"), "jar novo, com correções");
+        lancador().revisar(r, new Lancador.Opcoes("dono", false, null, false));
+        List<List<String>> b = builds();
+        assertEquals(3, b.size(), b.toString());
+        assertFalse(b.get(2).contains("--no-cache"), "os utilitários ficam como estão");
+        assertTrue(b.get(2).contains("BASE=recognitor-utilitarios:atual"), b.get(2).toString());
     }
 }
