@@ -5,6 +5,8 @@ import dev.recognitor.lancador.Aprovacoes;
 import dev.recognitor.lancador.Conferir;
 import dev.recognitor.lancador.Git;
 import dev.recognitor.lancador.Imagem;
+import dev.recognitor.lancador.Iniciar;
+import dev.recognitor.lancador.Projetos;
 import dev.recognitor.lancador.Lancador;
 import dev.recognitor.lancador.Situacao;
 import dev.recognitor.correcao.Agente;
@@ -17,7 +19,10 @@ import dev.recognitor.skill.Skill;
 import dev.recognitor.lancador.TravaGit;
 import dev.recognitor.mcp.ServidorMcp;
 import dev.recognitor.runner.Runner;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import java.io.BufferedReader;
+import java.io.Console;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +31,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -44,6 +50,8 @@ public final class Recognitor {
               recognitor painel <caminho> [--porta <n>]                                 abre o painel
               recognitor instalar-skill                                                 skill do Claude Code
               recognitor situacao <caminho> [--json]                                    o que já foi feito
+              recognitor projetos [--json]                                              projetos já revisados
+              recognitor iniciar <caminho> [--sim] [--trava]                            prepara um projeto novo
               recognitor instalar-trava <caminho>                                       nenhum commit sem revisão
               recognitor conferir --index | --push                                      usado pelos ganchos do git
               recognitor mcp                                                            servidor MCP (stdio)
@@ -72,6 +80,8 @@ public final class Recognitor {
                 case "conferir" -> conferir(resto);
                 case "instalar-trava" -> instalarTrava(resto);
                 case "situacao" -> situacao(resto);
+                case "projetos" -> projetos(resto);
+                case "iniciar" -> iniciar(resto);
                 case "corrigir" -> corrigir(resto);
                 case "publicar" -> publicar(resto);
                 case "painel" -> painel(resto);
@@ -203,6 +213,52 @@ public final class Recognitor {
         boolean json = args.length > 1 && "--json".equals(args[1]);
         System.out.println(json ? s.toPrettyString() : s.path("resumo").asText());
         return 0;
+    }
+
+    private static int projetos(String[] args) {
+        List<Projetos.Item> lista = Projetos.listar(Lancador.pastaDeDados());
+        if (args.length == 1 && "--json".equals(args[0])) {
+            ArrayNode a = new ObjectMapper().createArrayNode();
+            lista.forEach(i -> a.addObject().put("nome", i.nome()).put("caminho", i.caminho())
+                    .put("existe", i.existe()).put("ultimo_veredito", i.ultimoVeredito()).put("quando", i.quando()));
+            System.out.println(a.toPrettyString());
+            return 0;
+        }
+        if (lista.isEmpty()) {
+            System.out.println("nenhum projeto revisado ainda");
+        }
+        for (Projetos.Item i : lista) {
+            String onde = i.caminho() == null ? i.nome() + " (caminho não gravado: revisado antes desta versão)"
+                    : i.caminho() + (i.existe() ? "" : " (não existe mais)");
+            String ultima = i.ultimoVeredito().isEmpty() ? "sem revisão concluída"
+                    : i.ultimoVeredito() + " em " + i.quando().replace('T', ' ').replaceAll("\\..*", "");
+            System.out.println(onde + " — " + ultima);
+        }
+        return 0;
+    }
+
+    private static int iniciar(String[] args) {
+        if (args.length < 1) {
+            throw new IllegalArgumentException("use: recognitor iniciar <caminho> [--sim] [--trava]");
+        }
+        List<String> opcoes = Arrays.asList(args).subList(1, args.length);
+        ProcessoExecutor ex = new ProcessoExecutor();
+        String java = ProcessHandle.current().info().command().orElse("java");
+        Iniciar i = new Iniciar(ex, Lancador.pastaDeDados(),
+                p -> Lancador.padrao().revisar(p, new Lancador.Opcoes("iniciar", false, null, false)),
+                Recognitor::perguntar, repo -> TravaGit.instalar(repo, List.of(java, "-jar",
+                        Imagem.jarAtual().toString())), System.out);
+        return i.executar(Path.of(args[0]), opcoes.contains("--sim"), opcoes.contains("--trava"));
+    }
+
+    private static boolean perguntar(String texto) {
+        Console c = System.console();
+        if (c == null) {
+            System.out.println(texto + " [s/N] não (sem terminal para responder; use --sim ou --trava)");
+            return false;
+        }
+        String r = c.readLine("%s [s/N] ", texto);
+        return r != null && r.strip().toLowerCase(Locale.ROOT).startsWith("s");
     }
 
     private static int instalarTrava(String[] args) throws IOException {

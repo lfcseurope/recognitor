@@ -17,6 +17,8 @@ recognitor situacao <caminho>          # uma linha; --json para tudo
 ```
 
 ou a ferramenta MCP `recognitor.situacao_projeto` (`{"caminho": "<caminho absoluto>"}`).
+`recognitor projetos` lista os projetos já revisados. Projeto que nunca passou pelo Recognitor: o dono prepara com
+`recognitor iniciar <caminho>` (a linha de base é decisão dele; não rode com `--sim` sem ele pedir).
 
 - `conteúdo preparado aprovado` → não peça nova revisão; siga para a publicação, se for o caso.
 - Última publicação já tem o commit/PR que você ia pedir → não peça de novo; informe o que já existe.

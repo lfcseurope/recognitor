@@ -139,6 +139,7 @@ public final class Lancador {
             if (alvo == null) {
                 return ERRO;
             }
+            Projetos.registrar(dados, nome, p);
             Path saida = novaPastaDeSaida(nome);
             progresso.saida(saida);
             progresso.fase("montando");

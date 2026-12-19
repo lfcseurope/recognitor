@@ -106,6 +106,7 @@ isso numa revisão, para quem segue os padrões de uma contratante, e fica marca
 recognitor corrigir <caminho> [--agente local|claude|codex|agy]   # padrão: IA local (Codex apontado para o InferSSD)
 recognitor publicar <caminho> --mensagem "<texto>" [--modo commit|push|pr]   # padrão: só commit
 recognitor situacao <caminho> [--json]                            # o que já foi feito
+recognitor projetos [--json]                                      # os projetos já revisados e a última revisão
 recognitor painel <caminho>                                       # página local com tudo isso
 ```
 
@@ -123,7 +124,18 @@ recognitor painel <caminho>                                       # página loca
 
 ## A linha de base
 
-Num projeto antigo, a primeira revisão acha muita dívida. Para aceitar a dívida como linha de base:
+Num projeto antigo, a primeira revisão acha muita dívida. O jeito curto de aceitar a dívida como linha de base:
+
+```bash
+recognitor iniciar /caminho/do/projeto        # pergunta antes de gravar; --sim grava sem perguntar
+```
+
+Ele faz a primeira revisão e mostra quantos achados viram linha de base, por utilitário, e o que continua reprovando
+(segredos e dependências críticas). Com a sua confirmação, grava `.recognitor/linha-de-base.json` e um
+`recognitor.yml` de modelo, e oferece a trava (`--trava` instala sem perguntar; `--sim` não instala a trava). Não faz
+commit: ele mostra os comandos para preparar, revisar e publicar. Uma revisão incompleta não vira linha de base.
+
+À mão, o caminho é:
 
 1. Leia o `relatorio.md`.
 2. Copie a `linha-de-base-proposta.json` da pasta do relatório para `.recognitor/linha-de-base.json` no projeto.

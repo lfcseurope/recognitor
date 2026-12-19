@@ -1,0 +1,13 @@
+# Configuração do Recognitor para este projeto. Ver https://github.com/lfcseurope/recognitor.
+# Tudo aqui é opcional. As regras fixas (a régua) não se afrouxam por este arquivo.
+#
+# Falsos positivos de segredo: arquivo + hash SHA-256 do valor (o valor nunca fica aqui).
+# O hash aparece no relatório de cada achado de segredo.
+# falsos_positivos:
+#   - { arquivo: caminho/do/arquivo, hash: "<sha256 do valor>", motivo: "por que não é segredo" }
+#
+# Exceções aceitas pelo dono, por arquivo e regra exata (sem curingas), só para segurança, configuração e bug:
+# excecoes:
+#   - arquivo: caminho/do/Arquivo.java
+#     regra: id.completo.da.regra
+#     motivo: por que este caso é seguro
