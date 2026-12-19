@@ -244,4 +244,14 @@ class LancadorTest {
         assertTrue(new Aprovacoes(tmp.resolve("dados")).existe(principal, arvore), "a aprovação vale no principal");
         assertEquals(Lancador.nomeDoProjeto(principal), Lancador.nomeDoProjeto(wt));
     }
+
+    @Test
+    void revisaoRegistraCaminhoDoProjeto() throws IOException {
+        Path r = repoComCommit("p");
+        lancador().revisar(r, new Lancador.Opcoes("dono", false, null, false));
+        List<Projetos.Item> lista = Projetos.listar(tmp.resolve("dados"));
+        assertEquals(1, lista.size(), lista.toString());
+        assertEquals(r.toRealPath().toString(), lista.get(0).caminho());
+        assertEquals("APROVADO", lista.get(0).ultimoVeredito());
+    }
 }
