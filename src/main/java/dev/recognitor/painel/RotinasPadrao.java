@@ -46,7 +46,7 @@ public final class RotinasPadrao implements Rotinas {
 
     @Override
     public List<String> agentes() {
-        return agentes;
+        return List.copyOf(agentes);
     }
 
     @Override

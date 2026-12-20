@@ -1,4 +1,6 @@
 # Configuração do Recognitor para o próprio Recognitor. Ver docs/design.md.
+# Decisão do dono (20/12/2026): qualquer aviso novo reprova; má prática e segredo reprovam sempre.
+reprova_a_partir_de: baixa
 excecoes:
   - arquivo: src/main/java/dev/recognitor/comum/ProcessoExecutor.java
     regra: java.lang.security.audit.command-injection-process-builder.command-injection-process-builder

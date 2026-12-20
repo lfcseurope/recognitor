@@ -10,7 +10,6 @@ import dev.recognitor.comum.Executor;
 import dev.recognitor.comum.ProcessoExecutor;
 import dev.recognitor.lancador.Aprovacoes;
 import dev.recognitor.lancador.Git;
-import dev.recognitor.lancador.ImagemLocal;
 import dev.recognitor.lancador.Lancador;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -99,7 +98,7 @@ class FluxoCompletoIntegracaoTest {
     static int revisar(Path projeto, ByteArrayOutputStream mensagens) {
         Path jar = Path.of("target/recognitor.jar").toAbsolutePath();
         PrintStream out = new PrintStream(mensagens, true, StandardCharsets.UTF_8);
-        return new Lancador(EX, dados(), out, new ImagemLocal(EX, dados(), jar, out, IMAGEM))
+        return new Lancador(EX, dados(), jar, out, IMAGEM)
                 .revisar(projeto, new Lancador.Opcoes("teste", false, null, false));
     }
 

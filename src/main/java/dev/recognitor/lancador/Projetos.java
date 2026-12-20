@@ -2,6 +2,7 @@ package dev.recognitor.lancador;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.recognitor.comum.Caminhos;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -38,7 +39,7 @@ public final class Projetos {
     /** Grava o caminho do projeto (o repositório principal, se for um worktree). */
     public static void registrar(Path dados, String nome, Path caminho) throws IOException {
         Path f = dados.resolve(nome).resolve(ARQUIVO);
-        Files.createDirectories(f.getParent());
+        Files.createDirectories(Caminhos.pai(f));
         Files.writeString(f, JSON.createObjectNode().put("caminho", Aprovacoes.identidade(caminho).toString())
                 + "\n", StandardCharsets.UTF_8);
     }
@@ -51,7 +52,7 @@ public final class Projetos {
         }
         try (Stream<Path> s = Files.list(dados)) {
             for (Path pasta : s.filter(Files::isDirectory).sorted().toList()) {
-                String nome = pasta.getFileName().toString();
+                String nome = Caminhos.nome(pasta);
                 if (!"aprovacoes".equals(nome)) {
                     out.add(item(dados, pasta, nome));
                 }

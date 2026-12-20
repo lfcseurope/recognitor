@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.recognitor.comum.Executor;
 import dev.recognitor.comum.ProcessoExecutor;
+import dev.recognitor.comum.Saida;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
@@ -61,7 +62,7 @@ public final class Lancador {
 
     private final Executor ex;
     private final Path dados;
-    private final PrintStream out;
+    private final Saida out;
     private final Git git;
     private final ImagemLocal imagem;
 
@@ -74,15 +75,15 @@ public final class Lancador {
      * @param out onde sai o resumo
      */
     public Lancador(Executor ex, Path dados, Path jar, PrintStream out) {
-        this(ex, dados, out, new ImagemLocal(ex, dados, jar, out, "recognitor"));
+        this(ex, dados, jar, out, "recognitor");
     }
 
-    /** Cria o lançador com a imagem dada (os testes de integração usam outro nome de imagem). */
-    public Lancador(Executor ex, Path dados, PrintStream out, ImagemLocal imagem) {
-        this.imagem = imagem;
+    /** Cria o lançador com outro nome de imagem (os testes de integração usam um nome próprio). */
+    public Lancador(Executor ex, Path dados, Path jar, PrintStream out, String repositorioDaImagem) {
+        this.imagem = new ImagemLocal(ex, dados, jar, out, repositorioDaImagem);
         this.ex = ex;
         this.dados = dados;
-        this.out = out;
+        this.out = out::println;
         this.git = new Git(ex);
     }
 

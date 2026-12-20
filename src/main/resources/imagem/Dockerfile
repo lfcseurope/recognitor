@@ -19,3 +19,6 @@ RUN useradd --system --uid 10001 --create-home --home-dir /home/recognitor recog
 USER recognitor
 WORKDIR /trabalho
 ENTRYPOINT ["java", "-jar", "/opt/recognitor/recognitor.jar"]
+
+# A imagem roda uma revisão e termina; não é um serviço, então não há o que checar de saúde.
+HEALTHCHECK NONE

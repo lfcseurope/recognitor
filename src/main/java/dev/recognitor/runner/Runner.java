@@ -3,6 +3,7 @@ package dev.recognitor.runner;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.recognitor.comum.Caminhos;
 import dev.recognitor.comum.Executor;
 import dev.recognitor.nucleo.Achado;
 import dev.recognitor.nucleo.Config;
@@ -280,12 +281,17 @@ public final class Runner {
         return Files.isRegularFile(f) ? JSON.readTree(f.toFile()) : JSON.createObjectNode();
     }
 
-    /** Copia o projeto sem as pastas ignoradas e sem links simbólicos (que poderiam apontar para fora). */
+    /**
+     * Copia o projeto sem as pastas ignoradas e sem links simbólicos (que poderiam apontar para fora). Cada item de
+     * ignorar é um nome de pasta (vale em qualquer lugar, como node_modules) ou um caminho relativo à raiz do projeto
+     * (vale só ali, como app/static/console).
+     */
     static void copiar(Path de, Path para, List<String> ignorar) throws IOException {
         Files.walkFileTree(de, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                if (!dir.equals(de) && ignorar.contains(dir.getFileName().toString())) {
+                String relativo = de.relativize(dir).toString().replace('\\', '/');
+                if (!dir.equals(de) && (ignorar.contains(Caminhos.nomeOuVazio(dir)) || ignorar.contains(relativo))) {
                     return FileVisitResult.SKIP_SUBTREE;
                 }
                 Files.createDirectories(para.resolve(de.relativize(dir).toString()));

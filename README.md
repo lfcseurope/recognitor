@@ -155,7 +155,7 @@ reprova_a_partir_de: baixa                               # critica, alta (padrã
 checkstyle: { modo: reprovar, regras: recognitor }       # so_relatorio só por pedido do dono
 pmd: { modo: reprovar, regras: rulesets/java/quickstart.xml }
 semgrep: { reprova_a_partir_de: alta, regras: p/default }  # por utilitário: passa na frente da geral
-ignorar: [node_modules, target, build, dist, .git]
+ignorar: [node_modules, target, build, dist, .git]   # nome de pasta (vale em qualquer lugar) ou caminho relativo à raiz
 falsos_positivos:
   - { arquivo: src/test/resources/chave-exemplo.pem, hash: "<sha256 do relatorio.json>", motivo: "chave de teste" }
 excecoes:          # achados de segurança, configuração ou bug aceitos pelo dono

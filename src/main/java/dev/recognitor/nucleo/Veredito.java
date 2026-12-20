@@ -10,6 +10,11 @@ import java.util.List;
  */
 public record Veredito(Estado estado, List<String> motivos) {
 
+    /** Guarda uma cópia imutável dos motivos. */
+    public Veredito {
+        motivos = List.copyOf(motivos);
+    }
+
     /** Os três vereditos possíveis. */
     public enum Estado { APROVADO, REPROVADO, INCOMPLETO }
 
