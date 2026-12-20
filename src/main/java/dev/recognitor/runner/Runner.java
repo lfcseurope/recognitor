@@ -255,7 +255,7 @@ public final class Runner {
                 && c.falsosPositivos().stream().map(FalsoPositivo::hash).anyMatch(h -> h.equals(a.hashSegredo())))
                 .toList();
         Relatorio.Cabecalho cab = new Relatorio.Cabecalho(opcoes.projetoNome(), opcoes.arvore(), inicio,
-                opcoes.solicitante(), false, opcoes.respeitarSupressoes());
+                opcoes.solicitante(), false, opcoes.respeitarSupressoes(), c.descricaoDaGravidade());
         List<Achado> excecoes = s.novos().stream().filter(a -> Regua.excecaoAceita(a, c)).toList();
         Relatorio.escrever(opcoes.saida(), cab, v, execucoes, s, aceitos, excecoes);
         ObjectNode vj = JSON.createObjectNode().put("estado", v.estado().name()).put("codigo", v.codigoSaida());

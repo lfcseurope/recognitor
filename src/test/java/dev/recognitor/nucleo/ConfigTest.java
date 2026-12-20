@@ -27,7 +27,7 @@ class ConfigTest {
         Config c = Config.ler(projeto);
         assertFalse(c.soRelatorio(Utilitario.CHECKSTYLE));
         assertFalse(c.soRelatorio(Utilitario.PMD));
-        assertEquals("alta", c.severidadeQueReprova(Utilitario.SEMGREP));
+        assertEquals("alta", c.severidadeQueReprova(Utilitario.SEMGREP, "seguranca"));
         assertEquals("rulesets/java/quickstart.xml", c.regras(Utilitario.PMD));
         assertEquals("p/default", c.regras(Utilitario.SEMGREP));
         assertEquals(List.of("node_modules", "target", "build", "dist", ".git"), c.ignorar());
@@ -40,8 +40,38 @@ class ConfigTest {
                 + "ignorar: [vendor]\n");
         assertTrue(c.soRelatorio(Utilitario.PMD));
         assertEquals("meu-pmd.xml", c.regras(Utilitario.PMD));
-        assertEquals("media", c.severidadeQueReprova(Utilitario.SEMGREP));
+        assertEquals("media", c.severidadeQueReprova(Utilitario.SEMGREP, "seguranca"));
         assertEquals(List.of("vendor"), c.ignorar());
+    }
+
+    @Test
+    void gravidadeGeralValeParaTodosMasUtilitarioPassaNaFrente() throws Exception {
+        Config c = com("reprova_a_partir_de: baixa\nsemgrep: { reprova_a_partir_de: alta }\n");
+        assertEquals("baixa", c.severidadeQueReprova(Utilitario.BEARER, "seguranca"));
+        assertEquals("baixa", c.severidadeQueReprova(Utilitario.SPOTBUGS, "bug"));
+        assertEquals("baixa", c.severidadeQueReprova(Utilitario.TRIVY, "dependencia"));
+        assertEquals("alta", c.severidadeQueReprova(Utilitario.SEMGREP, "seguranca"));
+        assertEquals("baixa", c.gravidadeGeral().orElseThrow());
+    }
+
+    @Test
+    void semGravidadeGeralFicaComoEra() {
+        Config c = Config.ler(projeto);
+        assertEquals("alta", c.severidadeQueReprova(Utilitario.BEARER, "seguranca"));
+        assertEquals("alta", c.severidadeQueReprova(Utilitario.SPOTBUGS, "bug"));
+        assertEquals("critica", c.severidadeQueReprova(Utilitario.TRIVY, "dependencia"));
+        assertTrue(c.gravidadeGeral().isEmpty());
+    }
+
+    @Test
+    void descreveGravidadeAplicada() throws Exception {
+        assertEquals("alta; dependência só se crítica (padrão)", Config.ler(projeto).descricaoDaGravidade());
+        assertEquals("baixa (recognitor.yml)", com("reprova_a_partir_de: baixa\n").descricaoDaGravidade());
+    }
+
+    @Test
+    void recusaGravidadeGeralDesconhecida() {
+        assertThrows(IllegalArgumentException.class, () -> com("reprova_a_partir_de: enorme\n"));
     }
 
     @Test

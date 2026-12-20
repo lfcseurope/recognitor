@@ -32,9 +32,10 @@ public final class Relatorio {
      * @param solicitante quem pediu (dono, claude-code, tantum…)
      * @param imagemReusada verdadeiro se a imagem não foi montada na hora
      * @param supressoesRespeitadas verdadeiro se os comentários de supressão (nosemgrep) foram respeitados
+     * @param gravidade a partir de que gravidade a revisão reprova, em palavras
      */
     public record Cabecalho(String projeto, String arvore, Instant quando, String solicitante,
-            boolean imagemReusada, boolean supressoesRespeitadas) {
+            boolean imagemReusada, boolean supressoesRespeitadas, String gravidade) {
     }
 
     /** Escreve os três arquivos na pasta. */
@@ -68,6 +69,8 @@ public final class Relatorio {
         md.append("- Árvore: ").append(c.arvore()).append('\n');
         md.append("- Data: ").append(c.quando()).append('\n');
         md.append("- Solicitante: ").append(c.solicitante()).append('\n');
+        md.append("- Reprova a partir de: ").append(c.gravidade())
+                .append(" — má prática e segredo reprovam sempre\n");
         if (c.imagemReusada()) {
             md.append("- Atenção: imagem reusada; os utilitários podem não estar na última versão\n");
         }
@@ -137,7 +140,7 @@ public final class Relatorio {
         ObjectNode cab = raiz.putObject("cabecalho");
         cab.put("projeto", c.projeto()).put("arvore", c.arvore()).put("quando", c.quando().toString())
                 .put("solicitante", c.solicitante()).put("imagem_reusada", c.imagemReusada())
-                .put("supressoes_respeitadas", c.supressoesRespeitadas());
+                .put("supressoes_respeitadas", c.supressoesRespeitadas()).put("reprova_a_partir_de", c.gravidade());
         ArrayNode motivos = raiz.putArray("motivos");
         v.motivos().forEach(motivos::add);
         ArrayNode execucoes = raiz.putArray("execucoes");

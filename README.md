@@ -137,19 +137,24 @@ As versões usadas saem na linha `Utilitários:` do resumo, junto com a data da 
 | Achado | Reprova quando |
 |---|---|
 | Segredo (TruffleHog, Trivy) | **sempre**, mesmo antigo, mesmo no histórico ainda não publicado. Só não reprova se o dono listar como falso positivo |
-| Segurança e configuração (Semgrep, Bearer, Trivy) | achado novo de gravidade alta ou crítica |
-| Dependência (Trivy) | crítica, mesmo antiga |
-| Má prática (Checkstyle, PMD) | **qualquer violação nova**, que vai para "Refatorar agora" |
-| Bug provável (SpotBugs) | achado novo de prioridade 1 |
+| Segurança e configuração (Semgrep, Bearer, Trivy) | achado novo a partir da gravidade escolhida (padrão: alta) |
+| Dependência (Trivy) | crítica, mesmo antiga; e achado novo a partir da gravidade escolhida, se houver |
+| Má prática (Checkstyle, PMD) | **sempre: qualquer violação nova**, que vai para "Refatorar agora" |
+| Bug provável (SpotBugs) | achado novo a partir da gravidade escolhida (padrão: alta, a prioridade 1) |
+
+**A gravidade que reprova é uma escolha de cada projeto**, no `recognitor.yml`: `reprova_a_partir_de: baixa` barra
+todos os avisos (para quem resolve tudo); sem a linha, só alta e crítica barram (o que muitos clientes pedem). A
+escolha sai no relatório e no resumo de cada revisão. Má prática e segredo reprovam sempre, qualquer que seja ela.
 
 Se um utilitário não rodou, o veredito fica **incompleto**, e não aprovado.
 
 ## `recognitor.yml` (opcional, na raiz do projeto)
 
 ```yaml
+reprova_a_partir_de: baixa                               # critica, alta (padrão), media, baixa, info
 checkstyle: { modo: reprovar, regras: recognitor }       # so_relatorio só por pedido do dono
 pmd: { modo: reprovar, regras: rulesets/java/quickstart.xml }
-semgrep: { reprova_a_partir_de: alta, regras: p/default }
+semgrep: { reprova_a_partir_de: alta, regras: p/default }  # por utilitário: passa na frente da geral
 ignorar: [node_modules, target, build, dist, .git]
 falsos_positivos:
   - { arquivo: src/test/resources/chave-exemplo.pem, hash: "<sha256 do relatorio.json>", motivo: "chave de teste" }

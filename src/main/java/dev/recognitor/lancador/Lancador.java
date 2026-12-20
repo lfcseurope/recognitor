@@ -218,6 +218,10 @@ public final class Lancador {
                 + e.quando().replace('T', ' ').replaceAll("\\..*", "")
                 + " (recognitor versoes mostra o que há de novo)"));
         out.println("Veredito: " + rel.path("veredito").asText());
+        String gravidade = rel.at("/cabecalho/reprova_a_partir_de").asText("");
+        if (!gravidade.isEmpty()) {
+            out.println("  reprova a partir de: " + gravidade + " (má prática e segredo reprovam sempre)");
+        }
         Map<String, Integer> porSeveridade = new TreeMap<>();
         int segredos = 0;
         for (JsonNode a : rel.path("novos")) {
