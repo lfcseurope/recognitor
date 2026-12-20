@@ -80,6 +80,17 @@ class RelatorioTest {
     }
 
     @Test
+    void jsonMarcaAsExcecoesAceitasEntreOsNovos() throws Exception {
+        Relatorio.escrever(pasta, CAB, new Veredito(Veredito.Estado.APROVADO, List.of()), EX,
+                new LinhaDeBase.Separacao(List.of(pmd(), semgrep()), List.of()), List.of(), List.of(semgrep()));
+        JsonNode novos = new ObjectMapper().readTree(pasta.resolve("relatorio.json").toFile()).path("novos");
+        for (JsonNode a : novos) {
+            boolean ehSemgrep = "semgrep".equals(a.path("utilitario").asText());
+            assertEquals(ehSemgrep, a.path("excecao_aceita").asBoolean(false), a.toString());
+        }
+    }
+
+    @Test
     void refatorarAgoraSoComMaPratica() throws Exception {
         escrever(List.of(semgrep()), List.of(), new Veredito(Veredito.Estado.REPROVADO, List.of("m")));
         String md = Files.readString(pasta.resolve("relatorio.md"));

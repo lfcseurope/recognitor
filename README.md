@@ -176,8 +176,12 @@ recognitor painel <caminho>                                       # página loca
 ```
 
 - **Corrigir:** o agente recebe o último relatório e as regras (sem commit, sem mexer no `recognitor.yml`, sem
-  comentários de supressão). Se ele fizer commit ou mexer na configuração, a correção é recusada. Quem gerou o código
+  comentários de supressão). Vão **todos os achados novos**: primeiro os que reprovam, depois os avisos, que também se
+  corrigem, mesmo num projeto aprovado, porque boa prática se aplica sempre. Ficam de fora só as exceções que o dono
+  aceitou no `recognitor.yml`. Se ele fizer commit ou mexer na configuração, a correção é recusada. Quem gerou o código
   pode corrigir, mas quem valida é sempre uma nova revisão.
+- **Sem o que corrigir:** se a revisão não deixou achados, o agente nem é chamado (código 4, "nada a corrigir"). Se o
+  agente terminar sem mudar nada, a correção não conta como feita: o histórico registra `sem_mudancas` (código 3).
 - **IA local:** `RECOGNITOR_IA_LOCAL_URL` (padrão `http://172.17.0.1:8792/v1`) e `RECOGNITOR_IA_LOCAL_MODELO` (padrão:
   o primeiro modelo do servidor).
 - **Publicar:** só com o conteúdo preparado aprovado. Push e PR exigem permissão de escrita no repositório (consultada

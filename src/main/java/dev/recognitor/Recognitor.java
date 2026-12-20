@@ -167,7 +167,8 @@ public final class Recognitor {
         System.out.println(switch (codigo) {
             case 0 -> "correção aplicada e preparada; rode a revisão de novo";
             case 1 -> "correção RECUSADA (veja o histórico): o agente fez commit ou mexeu na configuração";
-            default -> "o agente falhou (veja o log na pasta do relatório)";
+            case Correcao.NADA_A_CORRIGIR -> "nada a corrigir: a última revisão não deixou achados novos";
+            default -> "o agente falhou ou não mudou nada (veja o histórico e o log na pasta do relatório)";
         });
         return codigo;
     }

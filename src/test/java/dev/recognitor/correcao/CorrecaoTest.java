@@ -96,6 +96,60 @@ class CorrecaoTest {
         assertTrue(t.contains("não faça commit") && t.contains("recognitor.yml") && t.contains("nosemgrep"), t);
     }
 
+    void relatorio(String json) throws IOException {
+        Files.writeString(relatorio.resolve("relatorio.json"), json);
+    }
+
+    static final String AVISO = "{\"utilitario\":\"semgrep\",\"regra\":\"mutable-action-tag\","
+            + "\"severidade\":\"media\",\"categoria\":\"seguranca\",\"arquivo\":\"ci.yml\",\"linha\":16,"
+            + "\"mensagem\":\"Pin the reference\"}";
+
+    @Test
+    void tarefaTrazOsAvisosDeUmProjetoAprovado() throws IOException {
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[" + AVISO + "]}");
+        String t = Correcao.tarefa(JSON.readTree(relatorio.resolve("relatorio.json").toFile()));
+        assertTrue(t.contains("ci.yml:16 — mutable-action-tag — Pin the reference"), t);
+        assertTrue(t.contains("aprovou"), t);
+        assertFalse(t.contains("reprovou"), t);
+    }
+
+    @Test
+    void tarefaPoeQuemReprovaAntesDosAvisos() throws IOException {
+        relatorio("{\"veredito\":\"REPROVADO\",\"motivos\":[\"m\"],\"novos\":[" + AVISO + ","
+                + "{\"utilitario\":\"pmd\",\"regra\":\"EmptyCatchBlock\",\"severidade\":\"baixa\","
+                + "\"categoria\":\"ma_pratica\",\"arquivo\":\"A.java\",\"linha\":1,\"mensagem\":\"x\"}]}");
+        String t = Correcao.tarefa(JSON.readTree(relatorio.resolve("relatorio.json").toFile()));
+        int reprova = t.indexOf("A.java:1");
+        int aviso = t.indexOf("ci.yml:16");
+        assertTrue(reprova > 0 && aviso > reprova, "o que reprova vem antes dos avisos:\n" + t);
+    }
+
+    @Test
+    void tarefaNaoMandaCorrigirExcecaoAceitaPeloDono() throws IOException {
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":["
+                + AVISO.replace("}", ",\"excecao_aceita\":true}") + "]}");
+        String t = Correcao.tarefa(JSON.readTree(relatorio.resolve("relatorio.json").toFile()));
+        assertFalse(t.contains("ci.yml"), t);
+    }
+
+    @Test
+    void semNadaParaCorrigirNinguemEhChamado() throws IOException {
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[]}");
+        AgenteFalso f = new AgenteFalso();
+        assertEquals(Correcao.NADA_A_CORRIGIR, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli"));
+        assertTrue(f.chamados.isEmpty());
+        assertEquals("nada_a_corrigir", ultimaCorrecao().path("resultado").asText());
+    }
+
+    @Test
+    void agenteQueNaoMudaNadaNaoContaComoCorrigido() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        assertEquals(3, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli"));
+        JsonNode c = ultimaCorrecao();
+        assertEquals("sem_mudancas", c.path("resultado").asText());
+        assertTrue(c.path("motivo").asText().contains("não mudou nada"), c.toString());
+    }
+
     @Test
     void agenteQueFazCommitEhRecusado() throws IOException {
         AgenteFalso f = new AgenteFalso();
