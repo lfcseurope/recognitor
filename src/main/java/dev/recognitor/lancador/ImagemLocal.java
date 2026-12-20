@@ -3,6 +3,7 @@ package dev.recognitor.lancador;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.recognitor.comum.Executor;
+import dev.recognitor.comum.Saida;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +42,7 @@ public final class ImagemLocal {
     private final Executor ex;
     private final Path dados;
     private final Path jar;
-    private final PrintStream out;
+    private final Saida out;
     private final String repositorio;
 
     /**
@@ -53,7 +54,7 @@ public final class ImagemLocal {
         this.ex = ex;
         this.dados = dados;
         this.jar = jar;
-        this.out = out;
+        this.out = out::println;
         this.repositorio = repositorio;
     }
 

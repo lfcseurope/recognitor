@@ -137,20 +137,25 @@ As versões usadas saem na linha `Utilitários:` do resumo, junto com a data da 
 | Achado | Reprova quando |
 |---|---|
 | Segredo (TruffleHog, Trivy) | **sempre**, mesmo antigo, mesmo no histórico ainda não publicado. Só não reprova se o dono listar como falso positivo |
-| Segurança e configuração (Semgrep, Bearer, Trivy) | achado novo de gravidade alta ou crítica |
-| Dependência (Trivy) | crítica, mesmo antiga |
-| Má prática (Checkstyle, PMD) | **qualquer violação nova**, que vai para "Refatorar agora" |
-| Bug provável (SpotBugs) | achado novo de prioridade 1 |
+| Segurança e configuração (Semgrep, Bearer, Trivy) | achado novo a partir da gravidade escolhida (padrão: alta) |
+| Dependência (Trivy) | crítica, mesmo antiga; e achado novo a partir da gravidade escolhida, se houver |
+| Má prática (Checkstyle, PMD) | **sempre: qualquer violação nova**, que vai para "Refatorar agora" |
+| Bug provável (SpotBugs) | achado novo a partir da gravidade escolhida (padrão: alta, a prioridade 1) |
+
+**A gravidade que reprova é uma escolha de cada projeto**, no `recognitor.yml`: `reprova_a_partir_de: baixa` barra
+todos os avisos (para quem resolve tudo); sem a linha, só alta e crítica barram (o que muitos clientes pedem). A
+escolha sai no relatório e no resumo de cada revisão. Má prática e segredo reprovam sempre, qualquer que seja ela.
 
 Se um utilitário não rodou, o veredito fica **incompleto**, e não aprovado.
 
 ## `recognitor.yml` (opcional, na raiz do projeto)
 
 ```yaml
+reprova_a_partir_de: baixa                               # critica, alta (padrão), media, baixa, info
 checkstyle: { modo: reprovar, regras: recognitor }       # so_relatorio só por pedido do dono
 pmd: { modo: reprovar, regras: rulesets/java/quickstart.xml }
-semgrep: { reprova_a_partir_de: alta, regras: p/default }
-ignorar: [node_modules, target, build, dist, .git]
+semgrep: { reprova_a_partir_de: alta, regras: p/default }  # por utilitário: passa na frente da geral
+ignorar: [node_modules, target, build, dist, .git]   # nome de pasta (vale em qualquer lugar) ou caminho relativo à raiz
 falsos_positivos:
   - { arquivo: src/test/resources/chave-exemplo.pem, hash: "<sha256 do relatorio.json>", motivo: "chave de teste" }
 excecoes:          # achados de segurança, configuração ou bug aceitos pelo dono
@@ -176,8 +181,12 @@ recognitor painel <caminho>                                       # página loca
 ```
 
 - **Corrigir:** o agente recebe o último relatório e as regras (sem commit, sem mexer no `recognitor.yml`, sem
-  comentários de supressão). Se ele fizer commit ou mexer na configuração, a correção é recusada. Quem gerou o código
+  comentários de supressão). Vão **todos os achados novos**: primeiro os que reprovam, depois os avisos, que também se
+  corrigem, mesmo num projeto aprovado, porque boa prática se aplica sempre. Ficam de fora só as exceções que o dono
+  aceitou no `recognitor.yml`. Se ele fizer commit ou mexer na configuração, a correção é recusada. Quem gerou o código
   pode corrigir, mas quem valida é sempre uma nova revisão.
+- **Sem o que corrigir:** se a revisão não deixou achados, o agente nem é chamado (código 4, "nada a corrigir"). Se o
+  agente terminar sem mudar nada, a correção não conta como feita: o histórico registra `sem_mudancas` (código 3).
 - **IA local:** `RECOGNITOR_IA_LOCAL_URL` (padrão `http://172.17.0.1:8792/v1`) e `RECOGNITOR_IA_LOCAL_MODELO` (padrão:
   o primeiro modelo do servidor).
 - **Publicar:** só com o conteúdo preparado aprovado. Push e PR exigem permissão de escrita no repositório (consultada

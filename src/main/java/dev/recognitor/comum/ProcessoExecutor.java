@@ -33,7 +33,7 @@ public final class ProcessoExecutor implements Executor {
         if (comando.isEmpty()) {
             throw new IllegalArgumentException("comando vazio");
         }
-        String programa = Path.of(comando.get(0)).getFileName().toString();
+        String programa = Caminhos.nome(Path.of(comando.get(0)));
         if (!PERMITIDOS.contains(programa)) {
             throw new IllegalArgumentException("programa não permitido: " + programa);
         }

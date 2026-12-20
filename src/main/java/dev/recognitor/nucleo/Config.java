@@ -8,6 +8,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -32,6 +33,7 @@ public final class Config {
 
     private final Set<Utilitario> soRelatorio = EnumSet.noneOf(Utilitario.class);
     private final Map<Utilitario, String> severidade = new EnumMap<>(Utilitario.class);
+    private String gravidadeGeral;
     private final Map<Utilitario, String> regras = new EnumMap<>(Utilitario.class);
     private List<String> ignorar = IGNORAR_PADRAO;
     private final List<FalsoPositivo> falsosPositivos = new ArrayList<>();
@@ -84,6 +86,7 @@ public final class Config {
             case "ignorar" -> ignorar = List.copyOf(lista(valor, chave).stream().map(String::valueOf).toList());
             case "falsos_positivos" -> lista(valor, chave).forEach(this::falsoPositivo);
             case "excecoes" -> lista(valor, chave).forEach(this::excecao);
+            case "reprova_a_partir_de" -> definirGravidadeGeral(String.valueOf(valor));
             default -> utilitario(chave, valor);
         }
     }
@@ -113,6 +116,14 @@ public final class Config {
                         + v);
             }
         }
+    }
+
+    private void definirGravidadeGeral(String v) {
+        if (!Severidade.TODAS.contains(v)) {
+            throw new IllegalArgumentException("recognitor.yml: reprova_a_partir_de inválido: " + v + " (use "
+                    + String.join(", ", Severidade.TODAS) + ")");
+        }
+        gravidadeGeral = v;
     }
 
     private void modo(Utilitario u, String v) {
@@ -168,9 +179,32 @@ public final class Config {
         return soRelatorio.contains(u);
     }
 
-    /** A severidade a partir da qual um achado novo de segurança ou configuração reprova. */
-    public String severidadeQueReprova(Utilitario u) {
-        return severidade.getOrDefault(u, "alta");
+    /** A gravidade que esta configuração aplica, em palavras, para o relatório. */
+    public String descricaoDaGravidade() {
+        return gravidadeGeral == null
+                ? "alta; dependência só se crítica (padrão)"
+                : gravidadeGeral + " (recognitor.yml)";
+    }
+
+    /** A gravidade geral escolhida no recognitor.yml (reprova_a_partir_de), se houver. */
+    public Optional<String> gravidadeGeral() {
+        return Optional.ofNullable(gravidadeGeral);
+    }
+
+    /**
+     * A gravidade a partir da qual um achado novo reprova. Vale para segurança, configuração, bug e dependência; má
+     * prática e segredo não passam por aqui (reprovam sempre). A ordem é: a do utilitário (só para segurança e
+     * configuração), a geral e, sem nenhuma das duas, o padrão: alta, e crítica para dependência.
+     */
+    public String severidadeQueReprova(Utilitario u, String categoria) {
+        boolean segurancaOuConfiguracao = "seguranca".equals(categoria) || "configuracao".equals(categoria);
+        if (segurancaOuConfiguracao && severidade.containsKey(u)) {
+            return severidade.get(u);
+        }
+        if (gravidadeGeral != null) {
+            return gravidadeGeral;
+        }
+        return "dependencia".equals(categoria) ? "critica" : "alta";
     }
 
     /** As regras do utilitário; vazio se ele não usa regras configuráveis. */

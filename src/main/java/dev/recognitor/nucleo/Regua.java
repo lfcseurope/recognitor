@@ -52,18 +52,21 @@ public final class Regua {
         return new Veredito(Veredito.Estado.APROVADO, List.of());
     }
 
+    private static boolean grave(Achado a, Config c) {
+        return Severidade.peloMenos(a.severidade(), c.severidadeQueReprova(a.utilitario(), a.categoria()));
+    }
+
     private static String motivoNovo(Achado a, Config c) {
+        String onde = onde(a) + " (" + a.utilitario().id() + " " + a.regra() + ")";
         return switch (a.categoria()) {
-            case "seguranca", "configuracao" ->
-                Severidade.peloMenos(a.severidade(), c.severidadeQueReprova(a.utilitario()))
-                        ? a.categoria() + " " + a.severidade() + " em " + onde(a) + " (" + a.utilitario().id() + " "
-                                + a.regra() + ")"
-                        : null;
-            case "ma_pratica" -> c.soRelatorio(a.utilitario())
-                    ? null
-                    : "má prática em " + onde(a) + " (" + a.utilitario().id() + " " + a.regra() + "): refatorar";
-            case "bug" -> "alta".equals(a.severidade())
-                    ? "bug provável em " + onde(a) + " (spotbugs " + a.regra() + ")"
+            case "seguranca", "configuracao" -> grave(a, c)
+                    ? a.categoria() + " " + a.severidade() + " em " + onde
+                    : null;
+            case "ma_pratica" -> c.soRelatorio(a.utilitario()) ? null : "má prática em " + onde + ": refatorar";
+            case "bug" -> grave(a, c) ? "bug provável " + a.severidade() + " em " + onde : null;
+            // A crítica já reprova pela regra do dono, mesmo antiga; aqui só as outras, pela gravidade escolhida.
+            case "dependencia" -> !"critica".equals(a.severidade()) && grave(a, c)
+                    ? "dependência " + a.severidade() + " " + a.trecho() + " (" + a.regra() + ")"
                     : null;
             default -> null;
         };

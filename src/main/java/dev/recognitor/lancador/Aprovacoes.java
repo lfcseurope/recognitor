@@ -1,6 +1,7 @@
 package dev.recognitor.lancador;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.recognitor.comum.Caminhos;
 import dev.recognitor.nucleo.Leitores;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -23,7 +24,7 @@ public final class Aprovacoes {
     /** Grava que a árvore foi aprovada, com o caminho do relatório. */
     public void gravar(Path repo, String arvore, Path relatorio) throws IOException {
         Path f = arquivo(repo, arvore);
-        Files.createDirectories(f.getParent());
+        Files.createDirectories(Caminhos.pai(f));
         Files.writeString(f, JSON.createObjectNode().put("repositorio", repo.toRealPath().toString())
                 .put("arvore", arvore).put("relatorio", relatorio.toString()).put("quando", Instant.now().toString())
                 .toString() + "\n");
@@ -62,7 +63,6 @@ public final class Aprovacoes {
             return real;
         }
         Path comum = gitdir.resolve(Files.readString(commondir, StandardCharsets.UTF_8).strip()).normalize();
-        Path nome = comum.getFileName();
-        return nome != null && ".git".equals(nome.toString()) ? comum.getParent().toRealPath() : comum.toRealPath();
+        return ".git".equals(Caminhos.nomeOuVazio(comum)) ? Caminhos.pai(comum).toRealPath() : comum.toRealPath();
     }
 }

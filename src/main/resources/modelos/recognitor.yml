@@ -1,6 +1,11 @@
 # Configuração do Recognitor para este projeto. Ver https://github.com/lfcseurope/recognitor.
 # Tudo aqui é opcional. As regras fixas (a régua) não se afrouxam por este arquivo.
 #
+# A partir de que gravidade um achado novo de segurança, configuração, bug ou dependência reprova:
+# critica, alta, media, baixa ou info. Sem esta linha: alta, e dependência só se crítica.
+# Má prática (Checkstyle, PMD) e segredo reprovam sempre, qualquer que seja a escolha.
+# reprova_a_partir_de: baixa
+#
 # Falsos positivos de segredo: arquivo + hash SHA-256 do valor (o valor nunca fica aqui).
 # O hash aparece no relatório de cada achado de segredo.
 # falsos_positivos:

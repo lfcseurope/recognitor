@@ -32,9 +32,10 @@ public final class Relatorio {
      * @param solicitante quem pediu (dono, claude-code, tantum…)
      * @param imagemReusada verdadeiro se a imagem não foi montada na hora
      * @param supressoesRespeitadas verdadeiro se os comentários de supressão (nosemgrep) foram respeitados
+     * @param gravidade a partir de que gravidade a revisão reprova, em palavras
      */
     public record Cabecalho(String projeto, String arvore, Instant quando, String solicitante,
-            boolean imagemReusada, boolean supressoesRespeitadas) {
+            boolean imagemReusada, boolean supressoesRespeitadas, String gravidade) {
     }
 
     /** Escreve os três arquivos na pasta. */
@@ -51,7 +52,7 @@ public final class Relatorio {
             Files.writeString(pasta.resolve("relatorio.md"), markdown(c, v, ex, s, falsosPositivosAceitos,
                     excecoesAceitas));
             Files.writeString(pasta.resolve("relatorio.json"), JSON.writerWithDefaultPrettyPrinter()
-                    .writeValueAsString(json(c, v, ex, s, falsosPositivosAceitos)) + "\n");
+                    .writeValueAsString(json(c, v, ex, s, falsosPositivosAceitos, excecoesAceitas)) + "\n");
             List<Achado> todos = new ArrayList<>(s.novos());
             todos.addAll(s.antigos());
             LinhaDeBase.gravarProposta(todos, pasta.resolve("linha-de-base-proposta.json"));
@@ -68,6 +69,8 @@ public final class Relatorio {
         md.append("- Árvore: ").append(c.arvore()).append('\n');
         md.append("- Data: ").append(c.quando()).append('\n');
         md.append("- Solicitante: ").append(c.solicitante()).append('\n');
+        md.append("- Reprova a partir de: ").append(c.gravidade())
+                .append(" — má prática e segredo reprovam sempre\n");
         if (c.imagemReusada()) {
             md.append("- Atenção: imagem reusada; os utilitários podem não estar na última versão\n");
         }
@@ -130,14 +133,14 @@ public final class Relatorio {
     }
 
     private static ObjectNode json(Cabecalho c, Veredito v, List<Execucao> ex, LinhaDeBase.Separacao s,
-            List<Achado> fp) {
+            List<Achado> fp, List<Achado> excecoes) {
         ObjectNode raiz = JSON.createObjectNode();
         raiz.put("veredito", v.estado().name());
         raiz.put("codigo", v.codigoSaida());
         ObjectNode cab = raiz.putObject("cabecalho");
         cab.put("projeto", c.projeto()).put("arvore", c.arvore()).put("quando", c.quando().toString())
                 .put("solicitante", c.solicitante()).put("imagem_reusada", c.imagemReusada())
-                .put("supressoes_respeitadas", c.supressoesRespeitadas());
+                .put("supressoes_respeitadas", c.supressoesRespeitadas()).put("reprova_a_partir_de", c.gravidade());
         ArrayNode motivos = raiz.putArray("motivos");
         v.motivos().forEach(motivos::add);
         ArrayNode execucoes = raiz.putArray("execucoes");
@@ -145,14 +148,15 @@ public final class Relatorio {
             execucoes.addObject().put("utilitario", e.u().id()).put("estado", e.estado().name())
                     .put("motivo", e.motivo()).put("segundos", e.duracao().toSeconds()).put("versao", e.versao());
         }
-        achados(raiz.putArray("novos"), ordenados(s.novos()));
+        achados(raiz.putArray("novos"), ordenados(s.novos()), excecoes);
         ObjectNode antigos = raiz.putObject("antigos_por_utilitario");
         antigosPorUtilitario(s.antigos()).forEach(antigos::put);
-        achados(raiz.putArray("falsos_positivos_aceitos"), fp);
+        achados(raiz.putArray("falsos_positivos_aceitos"), fp, List.of());
         return raiz;
     }
 
-    private static void achados(ArrayNode lista, List<Achado> achados) {
+    /** Escreve os achados; os que o dono aceitou como exceção levam "excecao_aceita", para ninguém corrigi-los. */
+    private static void achados(ArrayNode lista, List<Achado> achados, List<Achado> excecoes) {
         for (Achado a : achados) {
             ObjectNode o = lista.addObject();
             o.put("utilitario", a.utilitario().id()).put("regra", a.regra()).put("severidade", a.severidade())
@@ -160,6 +164,9 @@ public final class Relatorio {
                     .put("mensagem", a.mensagem());
             if (a.hashSegredo() != null) {
                 o.put("hash_segredo", a.hashSegredo());
+            }
+            if (excecoes.contains(a)) {
+                o.put("excecao_aceita", true);
             }
         }
     }

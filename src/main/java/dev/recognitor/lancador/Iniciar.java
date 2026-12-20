@@ -2,7 +2,9 @@ package dev.recognitor.lancador;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.recognitor.comum.Caminhos;
 import dev.recognitor.comum.Executor;
+import dev.recognitor.comum.Saida;
 import dev.recognitor.nucleo.Config;
 import dev.recognitor.nucleo.LinhaDeBase;
 import dev.recognitor.runner.Runner;
@@ -53,7 +55,7 @@ public final class Iniciar {
     private final Revisor revisor;
     private final Pergunta pergunta;
     private final Instalador instalador;
-    private final PrintStream out;
+    private final Saida out;
     private final List<String> gravados = new ArrayList<>();
 
     /** Cria o iniciar com as peças dadas. */
@@ -64,7 +66,7 @@ public final class Iniciar {
         this.revisor = revisor;
         this.pergunta = pergunta;
         this.instalador = instalador;
-        this.out = out;
+        this.out = out::println;
     }
 
     /**
@@ -123,7 +125,7 @@ public final class Iniciar {
         }
         resumo(impressoes, JSON.readTree(pasta.resolve("relatorio.json").toFile()).path("novos"));
         if (sim || pergunta.sim("Gravar a linha de base em " + LinhaDeBase.CAMINHO + "?")) {
-            Files.createDirectories(base.getParent());
+            Files.createDirectories(Caminhos.pai(base));
             Files.copy(proposta, base);
             gravados.add(LinhaDeBase.CAMINHO);
         }

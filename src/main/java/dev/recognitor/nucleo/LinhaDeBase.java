@@ -34,6 +34,12 @@ public final class LinhaDeBase {
      * @param antigos os que estão
      */
     public record Separacao(List<Achado> novos, List<Achado> antigos) {
+
+        /** Guarda cópias imutáveis: o resultado da régua não muda depois de pronto. */
+        public Separacao {
+            novos = List.copyOf(novos);
+            antigos = List.copyOf(antigos);
+        }
     }
 
     /** A impressão digital de um achado: não depende da linha, para sobreviver a código que se move. */

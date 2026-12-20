@@ -24,7 +24,7 @@ class RelatorioTest {
     Path pasta;
 
     static final Relatorio.Cabecalho CAB = new Relatorio.Cabecalho("meu-projeto", "abc123",
-            Instant.parse("2026-12-18T10:00:00Z"), "claude-code", false, false);
+            Instant.parse("2026-12-18T10:00:00Z"), "claude-code", false, false, "baixa (recognitor.yml)");
 
     static Achado segredo() {
         String linha = "{\"SourceMetadata\":{\"Data\":{\"Filesystem\":{\"file\":\"app.properties\",\"line\":4}}},"
@@ -77,6 +77,25 @@ class RelatorioTest {
         assertEquals("meu-projeto", j.at("/cabecalho/projeto").asText());
         assertEquals("m", j.path("motivos").get(0).asText());
         assertTrue(Files.exists(pasta.resolve("linha-de-base-proposta.json")));
+    }
+
+    @Test
+    void jsonMarcaAsExcecoesAceitasEntreOsNovos() throws Exception {
+        Relatorio.escrever(pasta, CAB, new Veredito(Veredito.Estado.APROVADO, List.of()), EX,
+                new LinhaDeBase.Separacao(List.of(pmd(), semgrep()), List.of()), List.of(), List.of(semgrep()));
+        JsonNode novos = new ObjectMapper().readTree(pasta.resolve("relatorio.json").toFile()).path("novos");
+        for (JsonNode a : novos) {
+            boolean ehSemgrep = "semgrep".equals(a.path("utilitario").asText());
+            assertEquals(ehSemgrep, a.path("excecao_aceita").asBoolean(false), a.toString());
+        }
+    }
+
+    @Test
+    void relatorioMostraGravidadeQueReprova() throws Exception {
+        escrever(List.of(semgrep()), List.of(), new Veredito(Veredito.Estado.REPROVADO, List.of("m")));
+        assertTrue(Files.readString(pasta.resolve("relatorio.md")).contains("- Reprova a partir de: baixa"));
+        JsonNode j = new ObjectMapper().readTree(pasta.resolve("relatorio.json").toFile());
+        assertEquals("baixa (recognitor.yml)", j.at("/cabecalho/reprova_a_partir_de").asText());
     }
 
     @Test

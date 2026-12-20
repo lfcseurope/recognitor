@@ -46,7 +46,7 @@ public final class RotinasPadrao implements Rotinas {
 
     @Override
     public List<String> agentes() {
-        return agentes;
+        return List.copyOf(agentes);
     }
 
     @Override
@@ -77,7 +77,8 @@ public final class RotinasPadrao implements Rotinas {
         return switch (codigo) {
             case 0 -> "correção aplicada; nova revisão: " + revisar(false, respeitar);
             case 1 -> "correção RECUSADA: o agente fez commit ou mexeu na configuração (veja o histórico)";
-            default -> "o agente falhou (veja o histórico e o log na pasta do relatório)";
+            case Correcao.NADA_A_CORRIGIR -> "nada a corrigir: a última revisão não deixou achados novos";
+            default -> "o agente falhou ou não mudou nada (veja o histórico e o log na pasta do relatório)";
         };
     }
 

@@ -55,6 +55,44 @@ class ReguaTest {
         assertEquals(Veredito.Estado.REPROVADO, v.estado());
     }
 
+    Config comGravidade(String sev) throws Exception {
+        Files.writeString(projeto.resolve("recognitor.yml"), "reprova_a_partir_de: " + sev + "\n");
+        return Config.ler(projeto);
+    }
+
+    @Test
+    void gravidadeBaixaReprovaAvisosDeTodasAsCategorias() throws Exception {
+        Config c = comGravidade("baixa");
+        for (Achado a : List.of(achado(Utilitario.BEARER, "media", "seguranca"),
+                achado(Utilitario.TRIVY, "baixa", "configuracao"), achado(Utilitario.SPOTBUGS, "media", "bug"),
+                achado(Utilitario.TRIVY, "media", "dependencia"))) {
+            assertEquals(Veredito.Estado.REPROVADO, julgar(List.of(a), List.of(a), c).estado(), a.toString());
+        }
+    }
+
+    @Test
+    void gravidadeCriticaSoBarraCritico() throws Exception {
+        Config c = comGravidade("critica");
+        Achado alta = achado(Utilitario.SEMGREP, "alta", "seguranca");
+        Achado critica = achado(Utilitario.SEMGREP, "critica", "seguranca");
+        assertEquals(Veredito.Estado.APROVADO, julgar(List.of(alta), List.of(alta), c).estado());
+        assertEquals(Veredito.Estado.REPROVADO, julgar(List.of(critica), List.of(critica), c).estado());
+    }
+
+    @Test
+    void maPraticaReprovaSempreQualquerQueSejaGravidade() throws Exception {
+        Achado pmd = achado(Utilitario.PMD, "baixa", "ma_pratica");
+        assertEquals(Veredito.Estado.REPROVADO, julgar(List.of(pmd), List.of(pmd), comGravidade("critica")).estado());
+    }
+
+    @Test
+    void dependenciaCriticaAntigaReprovaMesmoComGravidadeCritica() throws Exception {
+        Achado dep = achado(Utilitario.TRIVY, "critica", "dependencia");
+        Veredito v = julgar(List.of(dep), List.of(dep), comGravidade("critica"));
+        assertEquals(Veredito.Estado.REPROVADO, v.estado());
+        assertEquals(1, v.motivos().size(), "o mesmo achado não pode aparecer duas vezes: " + v.motivos());
+    }
+
     @Test
     void dependenciaCriticaAntigaReprova() {
         Achado dep = achado(Utilitario.TRIVY, "critica", "dependencia");

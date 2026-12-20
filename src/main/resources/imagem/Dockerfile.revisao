@@ -3,3 +3,6 @@ ARG BASE
 FROM ${BASE}
 COPY recognitor.jar /opt/recognitor/recognitor.jar
 USER recognitor
+
+# A imagem roda uma revisão e termina; não é um serviço, então não há o que checar de saúde.
+HEALTHCHECK NONE

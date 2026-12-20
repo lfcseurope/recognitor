@@ -305,4 +305,18 @@ class RunnerTest {
         }
         assertTrue(motivo.startsWith("não compilou") && motivo.contains("símbolo não encontrado em A.java"), motivo);
     }
+
+    @Test
+    void ignorarAceitaNomeDePastaOuCaminhoRelativo(@TempDir Path destino) throws IOException {
+        Path gerado = Files.createDirectories(projeto.resolve("app/static/console"));
+        Files.writeString(gerado.resolve("index-abc.js"), "x");
+        Path outra = Files.createDirectories(projeto.resolve("web/console"));
+        Files.writeString(outra.resolve("Console.tsx"), "y");
+        Files.createDirectories(projeto.resolve("node_modules/pacote"));
+        Files.writeString(projeto.resolve("node_modules/pacote/index.js"), "z");
+        Runner.copiar(projeto, destino, List.of("node_modules", "app/static/console"));
+        assertFalse(Files.exists(destino.resolve("app/static/console/index-abc.js")), "o caminho ignorado sumiu");
+        assertTrue(Files.exists(destino.resolve("web/console/Console.tsx")), "outra pasta console continua");
+        assertFalse(Files.exists(destino.resolve("node_modules")), "o nome solto continua valendo");
+    }
 }

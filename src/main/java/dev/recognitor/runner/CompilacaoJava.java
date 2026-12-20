@@ -1,5 +1,6 @@
 package dev.recognitor.runner;
 
+import dev.recognitor.comum.Caminhos;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,7 +21,7 @@ public final class CompilacaoJava {
     public static boolean temJava(Path raiz) throws IOException {
         try (Stream<Path> s = Files.walk(raiz)) {
             return s.anyMatch(p -> {
-                String n = p.getFileName().toString();
+                String n = Caminhos.nomeOuVazio(p);
                 return n.endsWith(".java") || "pom.xml".equals(n);
             });
         }
@@ -32,8 +33,8 @@ public final class CompilacaoJava {
      */
     public static List<Path> pomsDeTopo(Path raiz) throws IOException {
         try (Stream<Path> s = Files.walk(raiz)) {
-            return s.filter(p -> "pom.xml".equals(p.getFileName().toString()) && Files.isRegularFile(p))
-                    .map(Path::getParent)
+            return s.filter(p -> "pom.xml".equals(Caminhos.nomeOuVazio(p)) && Files.isRegularFile(p))
+                    .map(Caminhos::pai)
                     .filter(dir -> !agregadorQuebrado(raiz, dir) && !temPomValidoAcima(raiz, dir))
                     .sorted()
                     .toList();

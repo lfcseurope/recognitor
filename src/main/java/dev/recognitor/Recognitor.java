@@ -1,5 +1,6 @@
 package dev.recognitor;
 
+import dev.recognitor.comum.Caminhos;
 import dev.recognitor.comum.ProcessoExecutor;
 import dev.recognitor.lancador.Aprovacoes;
 import dev.recognitor.lancador.Conferir;
@@ -42,8 +43,10 @@ import java.util.Optional;
 /** O comando recognitor e os seus subcomandos. */
 public final class Recognitor {
 
-    /** Onde a imagem guarda o Recognitor e as regras. */
-    static final Path OPT = Path.of("/opt/recognitor");
+    /** Onde a imagem guarda o Recognitor e as regras: a pasta do próprio jar (/opt/recognitor dentro da imagem). */
+    static Path opt() {
+        return Caminhos.pai(Imagem.jarAtual().toAbsolutePath());
+    }
 
     private static final String USO =
             """
@@ -167,7 +170,8 @@ public final class Recognitor {
         System.out.println(switch (codigo) {
             case 0 -> "correção aplicada e preparada; rode a revisão de novo";
             case 1 -> "correção RECUSADA (veja o histórico): o agente fez commit ou mexeu na configuração";
-            default -> "o agente falhou (veja o log na pasta do relatório)";
+            case Correcao.NADA_A_CORRIGIR -> "nada a corrigir: a última revisão não deixou achados novos";
+            default -> "o agente falhou ou não mudou nada (veja o histórico e o log na pasta do relatório)";
         });
         return codigo;
     }
@@ -207,7 +211,7 @@ public final class Recognitor {
     }
 
     private static int instalarSkill() throws IOException {
-        Path repo = Imagem.jarAtual().toAbsolutePath().getParent().getParent();
+        Path repo = Caminhos.pai(Caminhos.pai(Imagem.jarAtual().toAbsolutePath()));
         Path link = Skill.instalar(repo, Path.of(System.getProperty("user.home"), ".claude", "skills"));
         System.out.println("skill instalada: " + link + " -> " + repo.resolve("skill"));
         return 0;
@@ -301,7 +305,7 @@ public final class Recognitor {
     private static int runner(String[] args) {
         if (args.length == 1 && "--versoes".equals(args[0])) {
             try {
-                System.out.println(Files.readString(OPT.resolve("versoes.json")).strip());
+                System.out.println(Files.readString(opt().resolve("versoes.json")).strip());
                 return 0;
             } catch (IOException e) {
                 System.err.println("sem versoes.json: " + e.getMessage());
@@ -314,7 +318,7 @@ public final class Recognitor {
                 Path.of(a.getOrDefault("--saida", "/saida")), Path.of(a.getOrDefault("--m2", "/m2ro")),
                 repo.isEmpty() ? null : Path.of(repo), a.getOrDefault("--base", ""),
                 a.getOrDefault("--solicitante", "dono"), a.getOrDefault("--nome", "projeto"),
-                a.getOrDefault("--arvore", "sem-git"), OPT, "sim".equals(a.get("--respeitar-supressoes")));
+                a.getOrDefault("--arvore", "sem-git"), opt(), "sim".equals(a.get("--respeitar-supressoes")));
         return Runner.executar(o, new ProcessoExecutor());
     }
 

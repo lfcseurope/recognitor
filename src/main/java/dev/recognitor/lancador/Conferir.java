@@ -1,6 +1,7 @@
 package dev.recognitor.lancador;
 
 import dev.recognitor.comum.Executor;
+import dev.recognitor.comum.Saida;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -19,13 +20,13 @@ public final class Conferir {
 
     private final Executor ex;
     private final Aprovacoes aprovacoes;
-    private final PrintStream err;
+    private final Saida err;
 
     /** Cria o conferente. */
     public Conferir(Executor ex, Aprovacoes aprovacoes, PrintStream err) {
         this.ex = ex;
         this.aprovacoes = aprovacoes;
-        this.err = err;
+        this.err = err::println;
     }
 
     /** O pre-commit: o que está preparado foi aprovado? 0 libera, 1 recusa. */

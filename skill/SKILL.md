@@ -40,7 +40,8 @@ O Semgrep roda com `--disable-nosem`: comentário `nosemgrep` **não** cala acha
 
 ## 3. Reprovou: leve ao dono, com os candidatos
 
-Mostre os motivos (seções "Motivos" e "Refatorar agora" do `relatorio.md`). Quem corrige, o dono escolhe — o
+Mostre os motivos (seções "Motivos" e "Refatorar agora" do `relatorio.md`) e também os avisos de "Novos achados",
+que se corrigem mesmo num projeto aprovado: o `corrigir` manda todos ao agente. Quem corrige, o dono escolhe — o
 padrão é a IA local, mas o token de uma IA pode ter acabado:
 
 | Candidato | Comando |
