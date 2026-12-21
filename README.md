@@ -165,8 +165,9 @@ excecoes:          # achados de segurança, configuração ou bug aceitos pelo d
 Segredos e dependências críticas não podem ser afrouxados: o arquivo é recusado se tentar. O falso positivo vale para
 um arquivo exato e um valor exato (o hash), nunca para um curinga.
 
-A exceção vale para um arquivo e uma regra exatos, com motivo obrigatório, e só para segurança, configuração e bug: má
-prática se refatora. O Semgrep roda com `--disable-nosem`, então comentário `nosemgrep` no código não cala achado; o
+A exceção vale para um arquivo e uma regra exatos, com motivo obrigatório, e só para segurança, configuração, bug e
+dependência (por exemplo, uma CVE sem versão corrigida publicada; diga no motivo quando ela sai): má prática se
+refatora, e dependência crítica reprova mesmo listada. O Semgrep roda com `--disable-nosem`, então comentário `nosemgrep` no código não cala achado; o
 lugar de aceitar um achado é o `recognitor.yml`, à vista no diff. `--respeitar-supressoes` (ou a caixa no painel) muda
 isso numa revisão, para quem segue os padrões de uma contratante, e fica marcado no relatório.
 

@@ -195,4 +195,22 @@ class ReguaTest {
         Achado s = segredo("a.txt", "h");
         assertEquals(Veredito.Estado.REPROVADO, julgar(List.of(s), List.of(s), Config.ler(projeto)).estado());
     }
+
+    @Test
+    void excecaoValeParaDependenciaSemCorrecao() throws Exception {
+        Files.writeString(projeto.resolve("recognitor.yml"), "reprova_a_partir_de: baixa\n"
+                + "excecoes:\n  - { arquivo: pom.xml, regra: CVE-2026-1, motivo: \"sem versão corrigida ainda\" }\n");
+        Achado dep = new Achado(Utilitario.TRIVY, "CVE-2026-1", "media", "dependencia", "pom.xml", 0, "m",
+                "lib@1.0", null);
+        assertEquals(Veredito.Estado.APROVADO, julgar(List.of(dep), List.of(dep), Config.ler(projeto)).estado());
+    }
+
+    @Test
+    void excecaoNaoValeParaDependenciaCritica() throws Exception {
+        Files.writeString(projeto.resolve("recognitor.yml"),
+                "excecoes:\n  - { arquivo: pom.xml, regra: CVE-2026-1, motivo: \"tentativa\" }\n");
+        Achado dep = new Achado(Utilitario.TRIVY, "CVE-2026-1", "critica", "dependencia", "pom.xml", 0, "m",
+                "lib@1.0", null);
+        assertEquals(Veredito.Estado.REPROVADO, julgar(List.of(dep), List.of(dep), Config.ler(projeto)).estado());
+    }
 }
