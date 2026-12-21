@@ -2,6 +2,7 @@ package dev.recognitor.nucleo;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -83,5 +84,33 @@ class LinhaDeBaseTest {
         Achado foraDoArquivo = new Achado(Utilitario.TRUFFLEHOG, "Parsers", "alta", "segredo", "outro.json", 5, "m",
                 "", Leitores.sha256(imp));
         assertFalse(b.ehImpressaoPropria(foraDoArquivo), "só vale para o arquivo da linha de base");
+    }
+
+    static String baseJson(String... impressoes) {
+        StringBuilder b = new StringBuilder("{\"versao\":1,\"impressoes\":[");
+        for (int i = 0; i < impressoes.length; i++) {
+            b.append(i > 0 ? "," : "").append("{\"impressao\":\"").append(impressoes[i]).append("\"}");
+        }
+        return b.append("]}").toString();
+    }
+
+    @Test
+    void encolherSoRemove(@TempDir Path d) throws Exception {
+        Path arq = d.resolve("base.json");
+        Path proposta = d.resolve("proposta.json");
+        Files.writeString(arq, baseJson("a", "b"));
+        Files.writeString(proposta, baseJson("b", "c"));
+        assertEquals(1, LinhaDeBase.encolher(arq, proposta));
+        String depois = Files.readString(arq);
+        assertTrue(depois.contains("\"b\""), depois);
+        assertFalse(depois.contains("\"a\"") || depois.contains("\"c\""), depois);
+    }
+
+    @Test
+    void encolherSemBaseFalha(@TempDir Path d) throws Exception {
+        Files.writeString(d.resolve("proposta.json"), baseJson("b"));
+        assertThrows(IllegalArgumentException.class,
+                () -> LinhaDeBase.encolher(d.resolve("base.json"), d.resolve("proposta.json")));
+        assertFalse(Files.exists(d.resolve("base.json")));
     }
 }

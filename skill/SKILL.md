@@ -51,6 +51,10 @@ padrão é a IA local, mas o token de uma IA pode ter acabado:
 | Codex | `recognitor corrigir <caminho> --agente codex` |
 | agy | `recognitor corrigir <caminho> --agente agy` |
 
+Para corrigir também a dívida (os achados antigos da linha de base), acrescente `--incluir-antigos`: roda uma passada
+mecânica (OpenRewrite) e depois o agente em lotes, retomando de onde parou. Depois, `recognitor linha-de-base <caminho>
+--encolher` tira da linha de base o que sumiu.
+
 Quem gerou o código pode ser escolhido para corrigir, mas a validação é sempre uma nova revisão do Recognitor.
 Se o dono autorizar você a refatorar direto, corrija e rode a revisão de novo.
 

@@ -23,8 +23,13 @@ public interface Rotinas {
     /** Revisa o conteúdo preparado. */
     String revisar(boolean reusar, boolean respeitarSupressoes) throws IOException;
 
-    /** Entrega o último relatório ao agente e, se ele corrigir, revisa de novo. */
-    String corrigir(String agente) throws IOException;
+    /**
+     * Entrega o último relatório ao agente e, se ele corrigir, revisa de novo.
+     *
+     * @param agente quem corrige
+     * @param antigos verdadeiro para incluir os achados antigos (a dívida), em lotes
+     */
+    String corrigir(String agente, boolean antigos) throws IOException;
 
     /** Publica o conteúdo aprovado. */
     String publicar(String modo, String mensagem) throws IOException;

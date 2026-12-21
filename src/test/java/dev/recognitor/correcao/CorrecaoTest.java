@@ -36,11 +36,17 @@ class CorrecaoTest {
     /** Executor falso: o "agente" é uma ação Java sobre o repositório; git e o resto são de verdade. */
     final class AgenteFalso implements Executor {
         final List<List<String>> chamados = new ArrayList<>();
+        final List<List<String>> maven = new ArrayList<>();
         Consumer<Path> acao = p -> { };
         int codigo;
+        int codigoMaven;
 
         @Override
         public Resultado rodar(List<String> comando, Path dir, Duration prazo, Path stdout) throws IOException {
+            if ("mvn".equals(comando.get(0))) {
+                maven.add(comando);
+                return new Resultado(codigoMaven, false, "");
+            }
             if (List.of("claude", "codex", "agy").contains(comando.get(0))) {
                 chamados.add(comando);
                 acao.accept(dir);
@@ -210,5 +216,147 @@ class CorrecaoTest {
         assertEquals("modelo-local", c.get(c.indexOf("-m") + 1));
         assertEquals("tarefa", c.get(c.size() - 1));
         assertFalse(Agente.CLAUDE.comando("t", IA).contains("--dangerously-skip-permissions"));
+    }
+
+    // ---- com os antigos ----
+
+    final List<String> saida = new ArrayList<>();
+    final List<Path> revisoes = new ArrayList<>();
+    int contadorDeMudancas;
+
+    static String achado(String arquivo, int linha) {
+        return "{\"utilitario\":\"checkstyle\",\"regra\":\"NeedBraces\",\"severidade\":\"baixa\","
+                + "\"categoria\":\"estilo\",\"arquivo\":\"" + arquivo + "\",\"linha\":" + linha
+                + ",\"mensagem\":\"falta chave\"}";
+    }
+
+    static String lista(String arquivo, int quantos) {
+        List<String> l = new ArrayList<>();
+        for (int i = 1; i <= quantos; i++) {
+            l.add(achado(arquivo, i));
+        }
+        return String.join(",", l);
+    }
+
+    /** O revisor falso: cada revisão gera uma pasta com o relatório dado. */
+    Correcao.Revisor revisor(String relatorioNovo) {
+        return p -> {
+            Path pasta = Files.createDirectories(tmp.resolve("rev" + revisoes.size()));
+            Files.writeString(pasta.resolve("relatorio.json"), relatorioNovo);
+            revisoes.add(pasta);
+            return pasta;
+        };
+    }
+
+    /** Um agente que muda o A.java de um jeito diferente a cada chamada. */
+    Consumer<Path> mudaA() {
+        return dir -> {
+            contadorDeMudancas++;
+            escrever(dir.resolve("A.java"), "class A { int v" + contadorDeMudancas + "; }\n");
+        };
+    }
+
+    int comAntigos(AgenteFalso f, String relatorioNovo) throws IOException {
+        return correcao(f).executarComAntigos(repo, Agente.CLAUDE, relatorio, "cli", revisor(relatorioNovo),
+                new PassadaMecanica(f), saida::add);
+    }
+
+    static final String APROVADO = "{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[]}";
+
+    @Test
+    void comAntigosMandaOsAntigosAoAgente() throws IOException {
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + achado("B.java", 2)
+                + "]}");
+        AgenteFalso f = new AgenteFalso();
+        f.acao = mudaA();
+        assertEquals(0, comAntigos(f, APROVADO));
+        assertEquals(1, f.chamados.size());
+        String tarefa = f.chamados.get(0).get(f.chamados.get(0).size() - 1);
+        assertTrue(tarefa.contains("B.java:2 — NeedBraces — falta chave"), tarefa);
+        assertTrue(tarefa.contains("Lote 1 de 1") && tarefa.contains("contratos"), tarefa);
+        assertEquals(1, revisoes.size(), "uma revisão no fim");
+        assertTrue(saida.stream().anyMatch(l -> l.startsWith("lote 1 de 1")), saida.toString());
+    }
+
+    @Test
+    void loteFeitoNaoRodaDeNovo() throws IOException {
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + lista("A.java", 100)
+                + "," + lista("B.java", 100) + "]}");
+        AgenteFalso f = new AgenteFalso();
+        f.acao = mudaA();
+        assertEquals(0, comAntigos(f, APROVADO));
+        assertEquals(2, f.chamados.size());
+        assertEquals(Correcao.NADA_A_CORRIGIR, comAntigos(f, APROVADO));
+        assertEquals(2, f.chamados.size(), "os lotes feitos não rodam de novo");
+    }
+
+    @Test
+    void recusaParaTodosOsLotes() throws IOException {
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + lista("A.java", 100)
+                + "," + lista("B.java", 100) + "]}");
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("recognitor.yml"), "ignorar: []\n");
+        assertEquals(1, comAntigos(f, APROVADO));
+        assertEquals(1, f.chamados.size());
+        assertTrue(revisoes.isEmpty());
+    }
+
+    @Test
+    void loteQueFalhaNaoEhMarcado() throws IOException {
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + achado("A.java", 1)
+                + "]}");
+        AgenteFalso f = new AgenteFalso();
+        f.codigo = 1;
+        assertEquals(3, comAntigos(f, APROVADO));
+        assertTrue(Progresso.ler(relatorio).vazio());
+    }
+
+    @Test
+    void relatorioSemAntigosAvisaSegue() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        f.acao = mudaA();
+        assertEquals(0, comAntigos(f, APROVADO));
+        assertTrue(saida.stream().anyMatch(l -> l.contains("sem a lista de antigos")), saida.toString());
+        assertEquals(1, f.chamados.size());
+    }
+
+    @Test
+    void semPomNaoHaPassadaMecanica() throws IOException {
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + achado("A.java", 1)
+                + "]}");
+        AgenteFalso f = new AgenteFalso();
+        f.acao = mudaA();
+        comAntigos(f, APROVADO);
+        assertTrue(f.maven.isEmpty());
+        assertEquals(1, revisoes.size());
+    }
+
+    @Test
+    void comPomRodaPassadaRevisaAntesDosLotes() throws IOException {
+        Files.writeString(repo.resolve("pom.xml"), "<project/>");
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + achado("A.java", 1)
+                + "]}");
+        AgenteFalso f = new AgenteFalso();
+        f.acao = mudaA();
+        String depois = "{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":["
+                + achado("A.java", 7) + "]}";
+        assertEquals(0, comAntigos(f, depois));
+        assertEquals(1, f.maven.size());
+        assertEquals(2, revisoes.size(), "uma revisão depois da passada mecânica e outra no fim");
+        String tarefa = f.chamados.get(0).get(f.chamados.get(0).size() - 1);
+        assertTrue(tarefa.contains("A.java:7"), "os lotes saem do relatório novo: " + tarefa);
+    }
+
+    @Test
+    void passadaMecanicaQueFalhaSegueComAgente() throws IOException {
+        Files.writeString(repo.resolve("pom.xml"), "<project/>");
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + achado("A.java", 1)
+                + "]}");
+        AgenteFalso f = new AgenteFalso();
+        f.codigoMaven = 1;
+        f.acao = mudaA();
+        assertEquals(0, comAntigos(f, APROVADO));
+        assertEquals(1, f.chamados.size());
+        assertTrue(saida.stream().anyMatch(l -> l.contains("passada mecânica falhou")), saida.toString());
     }
 }

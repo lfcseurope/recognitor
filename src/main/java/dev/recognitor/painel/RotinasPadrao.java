@@ -6,12 +6,14 @@ import dev.recognitor.comum.Executor;
 import dev.recognitor.correcao.Agente;
 import dev.recognitor.correcao.Correcao;
 import dev.recognitor.correcao.IaLocal;
+import dev.recognitor.correcao.PassadaMecanica;
 import dev.recognitor.lancador.Historico;
 import dev.recognitor.lancador.Lancador;
 import dev.recognitor.lancador.Situacao;
 import dev.recognitor.publicacao.Publicacao;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /** As rotinas de verdade: o lançador, a correção e a publicação, sobre um projeto. */
@@ -67,13 +69,26 @@ public final class RotinasPadrao implements Rotinas {
     }
 
     @Override
-    public String corrigir(String agente) throws IOException {
+    public String corrigir(String agente, boolean antigos) throws IOException {
         Agente a = Agente.de(agente);
         Path relatorio = Correcao.ultimoRelatorio(dados, projeto);
         boolean respeitar = historicoDoProjeto().ultimo("revisao")
                 .map(r -> r.path("supressoes_respeitadas").asBoolean(false)).orElse(false);
         IaLocal ia = a == Agente.LOCAL ? IaLocal.padrao() : null;
-        int codigo = new Correcao(ex, dados, ia).executar(projeto, a, relatorio, ORIGEM);
+        Correcao correcao = new Correcao(ex, dados, ia);
+        if (antigos) {
+            List<String> linhas = new ArrayList<>();
+            int codigo = correcao.executarComAntigos(projeto, a, relatorio, ORIGEM, Correcao.revisorPadrao(dados,
+                    new Lancador.Opcoes(ORIGEM, false, null, respeitar)), new PassadaMecanica(ex), linhas::add);
+            linhas.add(switch (codigo) {
+                case 0 -> "correção com os antigos terminada";
+                case 1 -> "correção RECUSADA: o agente fez commit ou mexeu na configuração (veja o histórico)";
+                case Correcao.NADA_A_CORRIGIR -> "nada a corrigir";
+                default -> "nenhum lote corrigido (veja o histórico e os logs na pasta do relatório)";
+            });
+            return String.join("\n", linhas);
+        }
+        int codigo = correcao.executar(projeto, a, relatorio, ORIGEM);
         return switch (codigo) {
             case 0 -> "correção aplicada; nova revisão: " + revisar(false, respeitar);
             case 1 -> "correção RECUSADA: o agente fez commit ou mexeu na configuração (veja o histórico)";

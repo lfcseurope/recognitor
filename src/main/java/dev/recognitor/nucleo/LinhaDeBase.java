@@ -101,4 +101,32 @@ public final class LinhaDeBase {
             throw new UncheckedIOException(e);
         }
     }
+
+    /**
+     * Tira da linha de base as impressões que já não aparecem na proposta (o retrato da última revisão). Nunca
+     * acrescenta: o que é novo continua novo.
+     *
+     * @param arquivo a linha de base do projeto
+     * @param proposta a linha-de-base-proposta.json do último relatório
+     * @return quantas impressões saíram
+     */
+    public static int encolher(Path arquivo, Path proposta) throws IOException {
+        if (!Files.isRegularFile(arquivo)) {
+            throw new IllegalArgumentException("o projeto não tem linha de base: " + arquivo);
+        }
+        Set<String> atuais = ler(proposta).impressoes;
+        ObjectNode raiz = (ObjectNode) JSON.readTree(arquivo.toFile());
+        ArrayNode mantidas = JSON.createArrayNode();
+        int saiu = 0;
+        for (JsonNode n : raiz.path("impressoes")) {
+            if (atuais.contains(n.path("impressao").asText())) {
+                mantidas.add(n);
+            } else {
+                saiu++;
+            }
+        }
+        raiz.set("impressoes", mantidas);
+        Files.writeString(arquivo, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(raiz) + "\n");
+        return saiu;
+    }
 }
