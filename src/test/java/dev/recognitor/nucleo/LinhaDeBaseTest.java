@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -101,9 +102,10 @@ class LinhaDeBaseTest {
         Files.writeString(arq, baseJson("a", "b"));
         Files.writeString(proposta, baseJson("b", "c"));
         assertEquals(1, LinhaDeBase.encolher(arq, proposta));
-        String depois = Files.readString(arq);
-        assertTrue(depois.contains("\"b\""), depois);
-        assertFalse(depois.contains("\"a\"") || depois.contains("\"c\""), depois);
+        String impressoes = new ObjectMapper().readTree(arq.toFile()).path("impressoes").toString();
+        assertTrue(impressoes.contains("\"b\""), impressoes);
+        assertFalse(impressoes.contains("\"a\"") || impressoes.contains("\"c\""), impressoes);
+        assertFalse(Files.readString(arq).contains("\"c\""), "nunca acrescenta");
     }
 
     @Test
@@ -112,5 +114,22 @@ class LinhaDeBaseTest {
         assertThrows(IllegalArgumentException.class,
                 () -> LinhaDeBase.encolher(d.resolve("base.json"), d.resolve("proposta.json")));
         assertFalse(Files.exists(d.resolve("base.json")));
+    }
+
+    @Test
+    void encolherGuardaAsRemovidasParaNaoViraremSegredo(@TempDir Path d) throws Exception {
+        Path arq = d.resolve("base.json");
+        Path proposta = d.resolve("proposta.json");
+        Files.writeString(arq, baseJson("a", "b"));
+        Files.writeString(proposta, baseJson("b"));
+        LinhaDeBase.encolher(arq, proposta);
+        LinhaDeBase b = LinhaDeBase.ler(arq);
+        Achado noHistorico = new Achado(Utilitario.TRUFFLEHOG, "Parsers", "alta", "segredo", LinhaDeBase.CAMINHO,
+                17_669, "m", "", Leitores.sha256("a"));
+        assertTrue(b.ehImpressaoPropria(noHistorico), "a impressão que saiu continua sendo do próprio arquivo");
+        Achado antigoNaDivida = new Achado(Utilitario.PMD, "r", "baixa", "ma_pratica", "A.java", 1, "m", "x", null);
+        assertEquals(1, b.separar(List.of(antigoNaDivida)).novos().size(), "removida não conta como dívida");
+        LinhaDeBase.encolher(arq, proposta);
+        assertEquals(1, Files.readString(arq).split("\"a\"", -1).length - 1, "sem repetir a removida");
     }
 }

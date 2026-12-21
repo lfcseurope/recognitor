@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /** Os achados antigos que o dono aceitou como dívida, por impressão digital. */
 public final class LinhaDeBase {
@@ -22,9 +24,11 @@ public final class LinhaDeBase {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final Set<String> impressoes;
+    private final Set<String> removidas;
 
-    private LinhaDeBase(Set<String> impressoes) {
+    private LinhaDeBase(Set<String> impressoes, Set<String> removidas) {
         this.impressoes = impressoes;
+        this.removidas = removidas;
     }
 
     /**
@@ -51,26 +55,30 @@ public final class LinhaDeBase {
     /** Lê a linha de base; um arquivo ausente dá uma base vazia. */
     public static LinhaDeBase ler(Path arquivo) {
         Set<String> imp = new HashSet<>();
+        Set<String> rem = new HashSet<>();
         if (Files.isRegularFile(arquivo)) {
             try {
-                for (JsonNode n : JSON.readTree(arquivo.toFile()).path("impressoes")) {
+                JsonNode raiz = JSON.readTree(arquivo.toFile());
+                for (JsonNode n : raiz.path("impressoes")) {
                     imp.add(n.path("impressao").asText());
                 }
+                raiz.path("removidas").forEach(n -> rem.add(n.asText()));
             } catch (IOException e) {
                 throw new UncheckedIOException("linha de base ilegível: " + arquivo, e);
             }
         }
-        return new LinhaDeBase(imp);
+        return new LinhaDeBase(imp, rem);
     }
 
     /**
-     * Verdadeiro se o "segredo" é uma das impressões que o próprio arquivo da linha de base lista: um hash de 64
-     * caracteres que um detector (como o Parsers do TruffleHog) confundiu com chave. Qualquer outro valor nesse
-     * arquivo continua sendo segredo.
+     * Verdadeiro se o "segredo" é uma das impressões que o próprio arquivo da linha de base lista (atuais ou
+     * removidas, que o histórico do git ainda mostra): um hash de 64 caracteres que um detector (como o Parsers do
+     * TruffleHog) confundiu com chave. Qualquer outro valor nesse arquivo continua sendo segredo.
      */
     public boolean ehImpressaoPropria(Achado a) {
         return "segredo".equals(a.categoria()) && CAMINHO.equals(a.arquivo()) && a.hashSegredo() != null
-                && impressoes.stream().anyMatch(i -> Leitores.sha256(i).equals(a.hashSegredo()));
+                && Stream.concat(impressoes.stream(), removidas.stream())
+                        .anyMatch(i -> Leitores.sha256(i).equals(a.hashSegredo()));
     }
 
     /** Separa os achados em novos e antigos. */
@@ -104,7 +112,8 @@ public final class LinhaDeBase {
 
     /**
      * Tira da linha de base as impressões que já não aparecem na proposta (o retrato da última revisão). Nunca
-     * acrescenta: o que é novo continua novo.
+     * acrescenta: o que é novo continua novo. As que saem vão para "removidas", que não contam como dívida: o
+     * histórico do git ainda as mostra, e assim o TruffleHog não as toma por segredo.
      *
      * @param arquivo a linha de base do projeto
      * @param proposta a linha-de-base-proposta.json do último relatório
@@ -117,15 +126,20 @@ public final class LinhaDeBase {
         Set<String> atuais = ler(proposta).impressoes;
         ObjectNode raiz = (ObjectNode) JSON.readTree(arquivo.toFile());
         ArrayNode mantidas = JSON.createArrayNode();
+        Set<String> removidas = new TreeSet<>();
+        raiz.path("removidas").forEach(n -> removidas.add(n.asText()));
         int saiu = 0;
         for (JsonNode n : raiz.path("impressoes")) {
             if (atuais.contains(n.path("impressao").asText())) {
                 mantidas.add(n);
             } else {
+                removidas.add(n.path("impressao").asText());
                 saiu++;
             }
         }
         raiz.set("impressoes", mantidas);
+        ArrayNode listaRemovidas = raiz.putArray("removidas");
+        removidas.forEach(listaRemovidas::add);
         Files.writeString(arquivo, JSON.writerWithDefaultPrettyPrinter().writeValueAsString(raiz) + "\n");
         return saiu;
     }
