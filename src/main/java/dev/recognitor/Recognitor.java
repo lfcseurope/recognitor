@@ -1,33 +1,36 @@
 package dev.recognitor;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import dev.recognitor.comum.Caminhos;
 import dev.recognitor.comum.ProcessoExecutor;
-import dev.recognitor.lancador.Aprovacoes;
-import dev.recognitor.lancador.Conferir;
-import dev.recognitor.lancador.Git;
-import dev.recognitor.lancador.Imagem;
-import dev.recognitor.lancador.ImagemLocal;
-import dev.recognitor.lancador.OcupadoException;
-import dev.recognitor.lancador.TravaUnica;
-import dev.recognitor.lancador.UltimasVersoes;
-import dev.recognitor.lancador.Iniciar;
-import dev.recognitor.lancador.Projetos;
-import dev.recognitor.lancador.Lancador;
-import dev.recognitor.lancador.Situacao;
 import dev.recognitor.correcao.Agente;
 import dev.recognitor.correcao.Correcao;
 import dev.recognitor.correcao.IaLocal;
 import dev.recognitor.correcao.PassadaMecanica;
+import dev.recognitor.corretor.Proposta;
+import dev.recognitor.corretor.Propostas;
+import dev.recognitor.lancador.Aprovacoes;
+import dev.recognitor.lancador.Conferir;
+import dev.recognitor.lancador.Git;
+import dev.recognitor.lancador.Historico;
+import dev.recognitor.lancador.Imagem;
+import dev.recognitor.lancador.ImagemLocal;
+import dev.recognitor.lancador.Iniciar;
+import dev.recognitor.lancador.Lancador;
+import dev.recognitor.lancador.OcupadoException;
+import dev.recognitor.lancador.Projetos;
+import dev.recognitor.lancador.Situacao;
+import dev.recognitor.lancador.TravaGit;
+import dev.recognitor.lancador.TravaUnica;
+import dev.recognitor.lancador.UltimasVersoes;
+import dev.recognitor.mcp.ServidorMcp;
+import dev.recognitor.nucleo.LinhaDeBase;
 import dev.recognitor.painel.RotinasPadrao;
 import dev.recognitor.painel.ServidorPainel;
 import dev.recognitor.publicacao.Publicacao;
-import dev.recognitor.skill.Skill;
-import dev.recognitor.lancador.TravaGit;
-import dev.recognitor.mcp.ServidorMcp;
-import dev.recognitor.nucleo.LinhaDeBase;
 import dev.recognitor.runner.Runner;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
+import dev.recognitor.skill.Skill;
 import java.io.BufferedReader;
 import java.io.Console;
 import java.io.IOException;
@@ -56,6 +59,7 @@ public final class Recognitor {
             uso:
               recognitor <caminho> [--commit <ref>] [--solicitante <quem>] [--respeitar-supressoes]
               recognitor corrigir <caminho> [--agente local|claude|codex|agy] [--relatorio <pasta>] [--incluir-antigos]
+              recognitor propostas <caminho> [--aprovar N | --recusar N]                arquivos novos das correções
               recognitor linha-de-base <caminho> --encolher                              tira da dívida o que já foi corrigido
               recognitor publicar <caminho> --mensagem <texto> [--modo commit|push|pr]
               recognitor painel <caminho> [--porta <n>]                                 abre o painel
@@ -100,6 +104,7 @@ public final class Recognitor {
                 case "corrigir" -> corrigir(resto);
                 case "publicar" -> publicar(resto);
                 case "linha-de-base" -> linhaDeBase(resto);
+                case "propostas" -> propostas(resto);
                 case "painel" -> painel(resto);
                 case "instalar-skill" -> instalarSkill();
                 case "mcp" -> ServidorMcp.padrao().servir();
@@ -194,6 +199,37 @@ public final class Recognitor {
             default -> "o agente falhou ou não mudou nada (veja o histórico e o log na pasta do relatório)";
         });
         return codigo;
+    }
+
+    private static int propostas(String[] args) throws IOException {
+        if (args.length != 1 && args.length != 3) {
+            throw new IllegalArgumentException("use: recognitor propostas <caminho> [--aprovar N | --recusar N]");
+        }
+        Path projeto = Path.of(args[0]).toAbsolutePath().normalize();
+        Propostas propostas = new Propostas(Correcao.ultimoRelatorio(Lancador.pastaDeDados(), projeto));
+        if (args.length == 1) {
+            List<Proposta> pendentes = propostas.pendentes();
+            if (pendentes.isEmpty()) {
+                System.out.println("nenhum arquivo novo esperando a sua aprovação");
+            }
+            for (Proposta p : pendentes) {
+                System.out.println(p.numero() + ") " + p.caminho() + " — " + p.agente() + ", lote " + p.lote()
+                        + " — " + p.motivo());
+            }
+            return 0;
+        }
+        int n = Integer.parseInt(args[2]);
+        Proposta feita = switch (args[1]) {
+            case "--aprovar" -> propostas.aprovar(n, projeto, new ProcessoExecutor());
+            case "--recusar" -> propostas.recusar(n);
+            default -> throw new IllegalArgumentException("use --aprovar N ou --recusar N");
+        };
+        new Historico(Lancador.pastaDeDados(), Lancador.nomeDoProjeto(projeto)).registrar("proposta", "cli",
+                new ObjectMapper().createObjectNode().put("numero", n).put("caminho", feita.caminho())
+                        .put("decisao", feita.estado()));
+        System.out.println("proposta " + n + " " + feita.estado() + ": " + feita.caminho()
+                + ("aprovada".equals(feita.estado()) ? " (criado e preparado; revise de novo)" : ""));
+        return 0;
     }
 
     private static int linhaDeBase(String[] args) throws IOException {

@@ -56,7 +56,8 @@ class ClienteChatTest {
     }
 
     ClienteChat cliente(String chave) {
-        String url = "http://" + InetAddress.getLoopbackAddress().getHostAddress() + ":" + servidor.getAddress().getPort() + "/v1";
+        String url = "http://" + InetAddress.getLoopbackAddress().getHostAddress() + ":"
+                + servidor.getAddress().getPort() + "/v1";
         return new ClienteChat(new Provedor("openai", url, "modelo-x", chave), HttpClient.newHttpClient());
     }
 
