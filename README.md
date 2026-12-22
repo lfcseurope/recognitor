@@ -165,8 +165,9 @@ excecoes:          # achados de segurança, configuração ou bug aceitos pelo d
 Segredos e dependências críticas não podem ser afrouxados: o arquivo é recusado se tentar. O falso positivo vale para
 um arquivo exato e um valor exato (o hash), nunca para um curinga.
 
-A exceção vale para um arquivo e uma regra exatos, com motivo obrigatório, e só para segurança, configuração e bug: má
-prática se refatora. O Semgrep roda com `--disable-nosem`, então comentário `nosemgrep` no código não cala achado; o
+A exceção vale para um arquivo e uma regra exatos, com motivo obrigatório, e só para segurança, configuração, bug e
+dependência (por exemplo, uma CVE sem versão corrigida publicada; diga no motivo quando ela sai): má prática se
+refatora, e dependência crítica reprova mesmo listada. O Semgrep roda com `--disable-nosem`, então comentário `nosemgrep` no código não cala achado; o
 lugar de aceitar um achado é o `recognitor.yml`, à vista no diff. `--respeitar-supressoes` (ou a caixa no painel) muda
 isso numa revisão, para quem segue os padrões de uma contratante, e fica marcado no relatório.
 
@@ -174,6 +175,8 @@ isso numa revisão, para quem segue os padrões de uma contratante, e fica marca
 
 ```bash
 recognitor corrigir <caminho> [--agente local|claude|codex|agy]   # padrão: IA local (Codex apontado para o InferSSD)
+recognitor corrigir <caminho> --agente claude --incluir-antigos   # também a dívida da linha de base, em lotes
+recognitor linha-de-base <caminho> --encolher                     # tira da dívida o que já foi corrigido
 recognitor publicar <caminho> --mensagem "<texto>" [--modo commit|push|pr]   # padrão: só commit
 recognitor situacao <caminho> [--json]                            # o que já foi feito
 recognitor projetos [--json]                                      # os projetos já revisados e a última revisão
@@ -187,6 +190,15 @@ recognitor painel <caminho>                                       # página loca
   pode corrigir, mas quem valida é sempre uma nova revisão.
 - **Sem o que corrigir:** se a revisão não deixou achados, o agente nem é chamado (código 4, "nada a corrigir"). Se o
   agente terminar sem mudar nada, a correção não conta como feita: o histórico registra `sem_mudancas` (código 3).
+- **Incluir os antigos** (`--incluir-antigos`, ou a caixa "incluir achados antigos (dívida)" no painel): vão também
+  os achados guardados na linha de base. Antes do agente, num projeto Maven, uma **passada mecânica** do OpenRewrite
+  (com o Maven do próprio projeto, receitas e versões fixas em `PassadaMecanica`) põe as chaves que faltam, separa
+  declarações e põe o literal primeiro nas comparações; depois vem uma revisão nova. O resto vai ao agente em **lotes**
+  de arquivos inteiros (até 150 achados), com as mesmas travas; a saída mostra "lote 7 de 40". O progresso fica em
+  `correcao-progresso.json` na pasta do relatório: rodar de novo retoma de onde parou. No fim, uma revisão nova. O
+  agente não pode mudar contratos (rotas HTTP, campos JSON, tabelas, API entre módulos).
+- **Encolher a linha de base:** `recognitor linha-de-base <caminho> --encolher` mantém só as impressões que ainda
+  aparecem no último relatório. Nunca acrescenta.
 - **IA local:** `RECOGNITOR_IA_LOCAL_URL` (padrão `http://172.17.0.1:8792/v1`) e `RECOGNITOR_IA_LOCAL_MODELO` (padrão:
   o primeiro modelo do servidor).
 - **Publicar:** só com o conteúdo preparado aprovado. Push e PR exigem permissão de escrita no repositório (consultada

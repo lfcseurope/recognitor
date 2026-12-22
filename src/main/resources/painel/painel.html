@@ -66,6 +66,7 @@
       <label><input type="radio" name="agente" value="codex"> Codex</label>
       <label><input type="radio" name="agente" value="agy"> agy</label>
     </fieldset>
+    <label><input id="antigos" type="checkbox"> incluir achados antigos (dívida) — em lotes, com passada mecânica antes; retoma de onde parou</label>
     <p class="dica">Quem escreveu o código pode corrigir, mas nunca valida: depois da correção, o Recognitor revisa de novo.</p>
     <p><button id="bt-corrigir">Corrigir o último relatório</button></p>
   </section>
@@ -202,7 +203,7 @@ async function acao(caminho, corpo) {
 $("bt-revisar").onclick = () => acao("/revisar",
   { respeitar_supressoes: $("respeitar").checked });
 $("bt-corrigir").onclick = () => acao("/corrigir",
-  { agente: document.querySelector("input[name=agente]:checked").value });
+  { agente: document.querySelector("input[name=agente]:checked").value, antigos: $("antigos").checked });
 $("bt-publicar").onclick = () => {
   const mensagem = $("mensagem").value.trim();
   if (!mensagem) { $("trabalho").textContent = "escreva a mensagem do commit"; return; }

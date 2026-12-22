@@ -149,6 +149,7 @@ public final class Relatorio {
                     .put("motivo", e.motivo()).put("segundos", e.duracao().toSeconds()).put("versao", e.versao());
         }
         achados(raiz.putArray("novos"), ordenados(s.novos()), excecoes);
+        achados(raiz.putArray("antigos"), ordenados(s.antigos()), excecoes);
         ObjectNode antigos = raiz.putObject("antigos_por_utilitario");
         antigosPorUtilitario(s.antigos()).forEach(antigos::put);
         achados(raiz.putArray("falsos_positivos_aceitos"), fp, List.of());

@@ -158,7 +158,8 @@ public final class ServidorPainel {
                 if (!AGENTES.contains(agente)) {
                     throw new IllegalArgumentException("agente desconhecido: " + agente);
                 }
-                yield comecar("corrigir", () -> rotinas.corrigir(agente));
+                boolean antigos = c.path("antigos").asBoolean(false);
+                yield comecar("corrigir", () -> rotinas.corrigir(agente, antigos));
             }
             case "/publicar" -> {
                 String modo = c.path("modo").asText("commit");

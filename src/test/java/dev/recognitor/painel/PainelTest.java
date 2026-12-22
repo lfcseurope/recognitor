@@ -67,8 +67,8 @@ class PainelTest {
         }
 
         @Override
-        public String corrigir(String agente) {
-            return "corrigido por " + agente;
+        public String corrigir(String agente, boolean antigos) {
+            return "corrigido por " + agente + (antigos ? " com os antigos" : "");
         }
 
         @Override
@@ -158,12 +158,38 @@ class PainelTest {
         assertEquals("revisar", t.path("acao").asText());
     }
 
+    JsonNode esperarTrabalho() throws Exception {
+        JsonNode t = null;
+        for (int i = 0; i < 50; i++) {
+            t = JSON.readTree(get("/trabalho?t=" + token).body());
+            if ("terminou".equals(t.path("estado").asText())) {
+                break;
+            }
+            Thread.sleep(100);
+        }
+        return t;
+    }
+
+    @Test
+    void corrigirRepassaOsAntigos() throws Exception {
+        assertEquals(202, post("/corrigir", "{\"agente\":\"claude\",\"antigos\":true}", token, null)
+                .statusCode());
+        assertEquals("corrigido por claude com os antigos", esperarTrabalho().path("resultado").asText());
+    }
+
+    @Test
+    void corrigirSemAntigosContinuaSoComOsNovos() throws Exception {
+        assertEquals(202, post("/corrigir", "{\"agente\":\"claude\"}", token, null).statusCode());
+        assertEquals("corrigido por claude", esperarTrabalho().path("resultado").asText());
+    }
+
     @Test
     void paginaTemPadroesMarcados() throws Exception {
         String html = get("/?t=" + token).body();
         assertTrue(html.contains("name=\"agente\" value=\"local\" checked"), "IA local marcada");
         assertTrue(html.contains("name=\"modo\" value=\"commit\" checked"), "só commit marcado");
         assertTrue(html.contains("id=\"respeitar\" type=\"checkbox\">"), "supressão desmarcada");
+        assertTrue(html.contains("id=\"antigos\" type=\"checkbox\">"), "antigos desmarcado");
         assertFalse(html.contains("id=\"reusar\""), "a imagem só muda com recognitor atualizar");
         assertFalse(html.contains("{{"), "sem marcador sobrando");
     }

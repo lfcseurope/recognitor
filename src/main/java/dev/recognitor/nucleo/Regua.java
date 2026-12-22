@@ -72,9 +72,12 @@ public final class Regua {
         };
     }
 
-    /** Verdadeiro se o achado (segurança, configuração ou bug) está nas exceções do dono. */
+    /**
+     * Verdadeiro se o achado (segurança, configuração, bug ou dependência) está nas exceções do dono. Segredo nunca
+     * vira exceção, e dependência crítica reprova mesmo listada (ver {@link #julgar}).
+     */
     public static boolean excecaoAceita(Achado a, Config c) {
-        return List.of("seguranca", "configuracao", "bug").contains(a.categoria())
+        return List.of("seguranca", "configuracao", "bug", "dependencia").contains(a.categoria())
                 && c.excecoes().stream().anyMatch(e -> e.cobre(a));
     }
 

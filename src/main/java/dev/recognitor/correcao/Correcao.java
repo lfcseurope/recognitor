@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.recognitor.comum.Executor;
+import dev.recognitor.comum.Saida;
 import dev.recognitor.lancador.Historico;
 import dev.recognitor.lancador.Lancador;
 import dev.recognitor.nucleo.Leitores;
@@ -31,6 +32,14 @@ public final class Correcao {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final List<String> PROTEGIDOS = List.of("recognitor.yml", LinhaDeBase.CAMINHO);
 
+    /** Quem revisa de novo no meio e no fim da correção com os antigos; devolve a pasta do relatório novo. */
+    @FunctionalInterface
+    public interface Revisor {
+
+        /** Revisa o conteúdo preparado do projeto. */
+        Path revisar(Path projeto) throws IOException;
+    }
+
     private final Executor ex;
     private final Path dados;
     private final IaLocal ia;
@@ -40,6 +49,17 @@ public final class Correcao {
         this.ex = ex;
         this.dados = dados;
         this.ia = ia;
+    }
+
+    /** O revisor de verdade: revisa o conteúdo preparado com o lançador e devolve a pasta do relatório novo. */
+    public static Revisor revisorPadrao(Path dados, Lancador.Opcoes opcoes) {
+        return p -> {
+            int codigo = Lancador.padrao().revisar(p, opcoes);
+            if (codigo > 2) {
+                throw new IOException("a revisão falhou (código " + codigo + "): a correção parou aqui");
+            }
+            return ultimoRelatorio(dados, p);
+        };
     }
 
     /** A pasta do relatório da última revisão do projeto. */
@@ -55,9 +75,21 @@ public final class Correcao {
      * primeiro os que reprovam, depois os avisos, que também se corrigem (boa prática se aplica sempre).
      */
     public static String tarefa(JsonNode relatorio) {
+        return tarefa(relatorio, achadosParaCorrigir(relatorio), "");
+    }
+
+    /**
+     * O texto da tarefa com os achados dados.
+     *
+     * @param relatorio o relatorio.json
+     * @param achados os achados deste pedido (todos os novos, ou um lote de novos e antigos)
+     * @param lote "Lote N de T…" quando a correção vai em lotes; vazio quando não
+     * @return o texto
+     */
+    public static String tarefa(JsonNode relatorio, List<JsonNode> achados, String lote) {
         List<JsonNode> reprovam = new ArrayList<>();
         List<JsonNode> avisos = new ArrayList<>();
-        for (JsonNode a : achadosParaCorrigir(relatorio)) {
+        for (JsonNode a : achados) {
             if (reprova(a)) {
                 reprovam.add(a);
             } else {
@@ -71,6 +103,11 @@ public final class Correcao {
             t.append("aprovou este projeto, mas deixou avisos. Corrija também esses achados no código do projeto:"
                     + " boas práticas e avisos se aplicam sempre.\n");
         }
+        if (!lote.isEmpty()) {
+            t.append('\n').append(lote).append(". Vão juntos achados novos e antigos (a dívida guardada na linha de"
+                    + " base). Mexa só nos arquivos deste lote; mude outro arquivo só para acompanhar algo que você"
+                    + " renomeou.\n");
+        }
         if (relatorio.path("motivos").size() > 0) {
             t.append("\nMotivos da reprovação:\n");
             relatorio.path("motivos").forEach(m -> t.append("- ").append(m.asText()).append('\n'));
@@ -82,6 +119,8 @@ public final class Correcao {
                 "- não mexa no recognitor.yml nem na pasta .recognitor/;",
                 "- não use comentários de supressão (nosemgrep, NOPMD, CHECKSTYLE:OFF, @SuppressWarnings)"
                         + " para calar achados;",
+                "- não mude contratos: rotas HTTP, nomes de campos JSON, tabelas e colunas do banco, nem a API usada"
+                        + " por outros módulos; se um achado exigir isso, deixe-o como está e explique no fim;",
                 "- refatore de verdade e mantenha os testes passando;",
                 "- mude só o necessário para resolver os achados.", ""));
         return t.toString();
@@ -91,6 +130,17 @@ public final class Correcao {
     static List<JsonNode> achadosParaCorrigir(JsonNode relatorio) {
         List<JsonNode> lista = new ArrayList<>();
         for (JsonNode a : relatorio.path("novos")) {
+            if (!a.path("excecao_aceita").asBoolean(false)) {
+                lista.add(a);
+            }
+        }
+        return lista;
+    }
+
+    /** Os achados novos e antigos que o agente deve corrigir, menos as exceções aceitas pelo dono. */
+    static List<JsonNode> achadosComAntigos(JsonNode relatorio) {
+        List<JsonNode> lista = new ArrayList<>(achadosParaCorrigir(relatorio));
+        for (JsonNode a : relatorio.path("antigos")) {
             if (!a.path("excecao_aceita").asBoolean(false)) {
                 lista.add(a);
             }
@@ -135,13 +185,118 @@ public final class Correcao {
                     .put("relatorio", pastaRelatorio.toString()).put("resultado", "nada_a_corrigir"));
             return NADA_A_CORRIGIR;
         }
+        return rodarLote(p, agente, tarefa(rel), pastaRelatorio, origem, h, "");
+    }
+
+    /**
+     * Corrige os achados novos e os antigos, em lotes: primeiro a passada mecânica (se o projeto usa Maven), depois
+     * o agente, lote a lote, e uma revisão nova no fim. Retoma de onde parou se rodar de novo com o mesmo relatório.
+     *
+     * @return 0 algum lote corrigido, 1 recusado pelas travas, 3 nenhum lote corrigido, {@link #NADA_A_CORRIGIR} se
+     *     não havia achado ou todos os lotes já estavam feitos
+     */
+    public int executarComAntigos(Path projeto, Agente agente, Path pastaRelatorio, String origem, Revisor revisor,
+            PassadaMecanica mecanica, Saida saida) throws IOException {
+        Path p = projeto.toAbsolutePath().normalize();
+        Path pasta = pastaRelatorio;
+        JsonNode rel = JSON.readTree(pasta.resolve("relatorio.json").toFile());
+        Historico h = new Historico(dados, Lancador.nomeDoProjeto(p));
+        if (!rel.has("antigos")) {
+            saida.println("relatório sem a lista de antigos (revisão de uma versão anterior): revise de novo;"
+                    + " sigo só com os novos");
+        } else if (Progresso.ler(pasta).vazio()) {
+            Path novo = passadaMecanica(p, rel, pasta, origem, revisor, mecanica, saida, h);
+            if (novo != null) {
+                pasta = novo;
+                rel = JSON.readTree(pasta.resolve("relatorio.json").toFile());
+            }
+        }
+        List<JsonNode> achados = achadosComAntigos(rel);
+        if (achados.isEmpty() && rel.path("motivos").isEmpty()) {
+            h.registrar("correcao", origem, JSON.createObjectNode().put("agente", agente.id())
+                    .put("relatorio", pasta.toString()).put("resultado", "nada_a_corrigir"));
+            return NADA_A_CORRIGIR;
+        }
+        List<Lotes.Lote> lotes = Lotes.dividir(achados, Lotes.MAXIMO);
+        Progresso progresso = Progresso.ler(pasta);
+        int corrigidos = 0;
+        int pendentes = 0;
+        for (int i = 0; i < lotes.size(); i++) {
+            Lotes.Lote lote = lotes.get(i);
+            String nome = "lote " + (i + 1) + " de " + lotes.size();
+            if (progresso.feito(lote)) {
+                saida.println(nome + ": já corrigido antes");
+                continue;
+            }
+            pendentes++;
+            String cabecalho = "Lote " + (i + 1) + " de " + lotes.size() + " (" + lote.achados().size()
+                    + " achados em " + lote.arquivos().size() + " arquivos)";
+            int codigo = rodarLote(p, agente, tarefa(rel, lote.achados(), cabecalho), pasta, origem, h,
+                    "-lote-" + (i + 1));
+            saida.println(nome + ": " + lote.achados().size() + " achados em " + lote.arquivos().size()
+                    + " arquivos — " + switch (codigo) {
+                        case 0 -> "corrigido";
+                        case 1 -> "RECUSADO pelas travas";
+                        default -> "o agente falhou ou não mudou nada (fica para a próxima rodada)";
+                    });
+            if (codigo == 1) {
+                return 1;
+            }
+            if (codigo == 0) {
+                progresso.marcar(lote);
+                corrigidos++;
+            }
+        }
+        if (pendentes == 0) {
+            saida.println("todos os lotes deste relatório já foram corrigidos: revise de novo");
+            return NADA_A_CORRIGIR;
+        }
+        if (corrigidos > 0) {
+            Path fim = revisor.revisar(p);
+            saida.println("revisão final: " + JSON.readTree(fim.resolve("relatorio.json").toFile())
+                    .path("veredito").asText() + " — " + fim);
+        }
+        return corrigidos > 0 ? 0 : 3;
+    }
+
+    /** Roda a passada mecânica e revisa de novo; devolve a pasta do relatório novo, ou null se nada mudou. */
+    private Path passadaMecanica(Path p, JsonNode rel, Path pasta, String origem, Revisor revisor,
+            PassadaMecanica mecanica, Saida saida, Historico h) throws IOException {
+        List<String> java = achadosComAntigos(rel).stream().map(a -> a.path("arquivo").asText())
+                .filter(f -> f.endsWith(".java")).distinct().toList();
+        List<Path> raizes = PassadaMecanica.raizes(p, java);
+        if (raizes.isEmpty()) {
+            return null;
+        }
+        saida.println("passada mecânica (OpenRewrite) em " + raizes.size() + " raiz(es) Maven");
+        String diffAntes = Leitores.sha256(git(p, "diff", "HEAD", "--binary"));
+        Path log = pasta.resolve("correcao-mecanica.log");
+        boolean ok = mecanica.rodar(p, raizes, log);
+        h.registrar("correcao", origem, JSON.createObjectNode().put("agente", "openrewrite")
+                .put("relatorio", pasta.toString()).put("log", log.toString())
+                .put("resultado", ok ? "ok" : "falhou"));
+        boolean mudou = !diffAntes.equals(Leitores.sha256(git(p, "diff", "HEAD", "--binary")));
+        if (!ok) {
+            saida.println("a passada mecânica falhou (veja " + log + "); sigo só com o agente");
+        }
+        if (!ok && !mudou) {
+            return null;
+        }
+        git(p, "add", "-u");
+        saida.println("revisão nova depois da passada mecânica");
+        return revisor.revisar(p);
+    }
+
+    /** Roda o agente com uma tarefa, confere as travas e prepara o que ele mudou. Códigos como {@link #executar}. */
+    private int rodarLote(Path p, Agente agente, String tarefa, Path pastaRelatorio, String origem, Historico h,
+            String sufixo) throws IOException {
         final String headAntes = git(p, "rev-parse", "HEAD");
         final String diffAntes = Leitores.sha256(git(p, "diff", "HEAD", "--binary"));
         final List<String> protegidosAntes = impressoes(p);
         final Set<String> novosAntes = new HashSet<>(linhas(git(p, "ls-files", "--others", "--exclude-standard")));
-        Path log = pastaRelatorio.resolve("correcao-" + agente.id() + ".log");
+        Path log = pastaRelatorio.resolve("correcao-" + agente.id() + sufixo + ".log");
         Instant inicio = Instant.now();
-        Executor.Resultado r = ex.rodar(agente.comando(tarefa(rel), agente == Agente.LOCAL ? ia : null), p, PRAZO,
+        Executor.Resultado r = ex.rodar(agente.comando(tarefa, agente == Agente.LOCAL ? ia : null), p, PRAZO,
                 log);
         ObjectNode campos = JSON.createObjectNode().put("agente", agente.id()).put("inicio", inicio.toString())
                 .put("fim", Instant.now().toString()).put("relatorio", pastaRelatorio.toString())

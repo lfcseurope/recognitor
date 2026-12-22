@@ -69,6 +69,15 @@ class RelatorioTest {
     }
 
     @Test
+    void jsonListaOsAntigosComoOsNovos() throws Exception {
+        escrever(List.of(semgrep()), List.of(pmd()), new Veredito(Veredito.Estado.APROVADO, List.of()));
+        JsonNode j = new ObjectMapper().readTree(pasta.resolve("relatorio.json").toFile());
+        assertEquals(1, j.path("antigos").size());
+        assertEquals("src/A.java", j.path("antigos").get(0).path("arquivo").asText());
+        assertEquals(1, j.path("antigos_por_utilitario").path("pmd").asInt());
+    }
+
+    @Test
     void jsonRelidoTemMesmoVeredito() throws Exception {
         escrever(List.of(semgrep()), List.of(), new Veredito(Veredito.Estado.REPROVADO, List.of("m")));
         JsonNode j = new ObjectMapper().readTree(pasta.resolve("relatorio.json").toFile());

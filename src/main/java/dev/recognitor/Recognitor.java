@@ -17,12 +17,14 @@ import dev.recognitor.lancador.Situacao;
 import dev.recognitor.correcao.Agente;
 import dev.recognitor.correcao.Correcao;
 import dev.recognitor.correcao.IaLocal;
+import dev.recognitor.correcao.PassadaMecanica;
 import dev.recognitor.painel.RotinasPadrao;
 import dev.recognitor.painel.ServidorPainel;
 import dev.recognitor.publicacao.Publicacao;
 import dev.recognitor.skill.Skill;
 import dev.recognitor.lancador.TravaGit;
 import dev.recognitor.mcp.ServidorMcp;
+import dev.recognitor.nucleo.LinhaDeBase;
 import dev.recognitor.runner.Runner;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -33,6 +35,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -52,7 +55,8 @@ public final class Recognitor {
             """
             uso:
               recognitor <caminho> [--commit <ref>] [--solicitante <quem>] [--respeitar-supressoes]
-              recognitor corrigir <caminho> [--agente local|claude|codex|agy] [--relatorio <pasta>]
+              recognitor corrigir <caminho> [--agente local|claude|codex|agy] [--relatorio <pasta>] [--incluir-antigos]
+              recognitor linha-de-base <caminho> --encolher                              tira da dívida o que já foi corrigido
               recognitor publicar <caminho> --mensagem <texto> [--modo commit|push|pr]
               recognitor painel <caminho> [--porta <n>]                                 abre o painel
               recognitor instalar-skill                                                 skill do Claude Code
@@ -95,6 +99,7 @@ public final class Recognitor {
                 case "iniciar" -> iniciar(resto);
                 case "corrigir" -> corrigir(resto);
                 case "publicar" -> publicar(resto);
+                case "linha-de-base" -> linhaDeBase(resto);
                 case "painel" -> painel(resto);
                 case "instalar-skill" -> instalarSkill();
                 case "mcp" -> ServidorMcp.padrao().servir();
@@ -160,13 +165,28 @@ public final class Recognitor {
                     + " [--relatorio <pasta>]");
         }
         Path projeto = Path.of(args[0]);
-        Map<String, String> o = opcoesDe(args, 1);
+        List<String> lista = new ArrayList<>(Arrays.asList(args));
+        boolean antigos = lista.remove("--incluir-antigos");
+        Map<String, String> o = opcoesDe(lista.toArray(String[]::new), 1);
         Agente agente = Agente.de(o.getOrDefault("--agente", "local"));
         Path relatorio = o.containsKey("--relatorio") ? Path.of(o.get("--relatorio"))
                 : Correcao.ultimoRelatorio(Lancador.pastaDeDados(), projeto);
         IaLocal ia = agente == Agente.LOCAL ? IaLocal.padrao() : null;
-        int codigo = new Correcao(new ProcessoExecutor(), Lancador.pastaDeDados(), ia).executar(projeto, agente,
-                relatorio, o.getOrDefault("--origem", "cli"));
+        Correcao correcao = new Correcao(new ProcessoExecutor(), Lancador.pastaDeDados(), ia);
+        String origem = o.getOrDefault("--origem", "cli");
+        if (antigos) {
+            int codigo = correcao.executarComAntigos(projeto, agente, relatorio, origem,
+                    Correcao.revisorPadrao(Lancador.pastaDeDados(), new Lancador.Opcoes("dono", false, null, false)),
+                    new PassadaMecanica(new ProcessoExecutor()), System.out::println);
+            System.out.println(switch (codigo) {
+                case 0 -> "correção com os antigos terminada; confira a revisão final e publique";
+                case 1 -> "correção RECUSADA (veja o histórico): o agente fez commit ou mexeu na configuração";
+                case Correcao.NADA_A_CORRIGIR -> "nada a corrigir";
+                default -> "nenhum lote corrigido (veja o histórico e os logs na pasta do relatório)";
+            });
+            return codigo;
+        }
+        int codigo = correcao.executar(projeto, agente, relatorio, origem);
         System.out.println(switch (codigo) {
             case 0 -> "correção aplicada e preparada; rode a revisão de novo";
             case 1 -> "correção RECUSADA (veja o histórico): o agente fez commit ou mexeu na configuração";
@@ -174,6 +194,19 @@ public final class Recognitor {
             default -> "o agente falhou ou não mudou nada (veja o histórico e o log na pasta do relatório)";
         });
         return codigo;
+    }
+
+    private static int linhaDeBase(String[] args) throws IOException {
+        if (args.length != 2 || !"--encolher".equals(args[1])) {
+            throw new IllegalArgumentException("use: recognitor linha-de-base <caminho> --encolher");
+        }
+        Path projeto = Path.of(args[0]).toAbsolutePath().normalize();
+        Path proposta = Correcao.ultimoRelatorio(Lancador.pastaDeDados(), projeto)
+                .resolve("linha-de-base-proposta.json");
+        int saiu = LinhaDeBase.encolher(projeto.resolve(LinhaDeBase.CAMINHO), proposta);
+        System.out.println(saiu + " impressões saíram da linha de base (" + LinhaDeBase.CAMINHO
+                + "); revise e publique a mudança");
+        return 0;
     }
 
     private static int publicar(String[] args) throws IOException {
