@@ -99,6 +99,22 @@ class ConfigTest {
     }
 
     @Test
+    void testesVemDoYml() throws Exception {
+        assertEquals(java.util.Optional.of("mvn -q test"), com("testes: \"mvn -q test\"\n").testes());
+    }
+
+    @Test
+    void semTestesEhVazio() {
+        assertTrue(Config.padrao().testes().isEmpty());
+    }
+
+    @Test
+    void testesVazioEhInvalido() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> com("testes: \"\"\n"));
+        assertTrue(e.getMessage().contains("testes"), e.getMessage());
+    }
+
+    @Test
     void leExcecoes() throws Exception {
         Config c = com("excecoes:\n  - { arquivo: src/X.java, regra: java.regra.x, motivo: \"validado\" }\n");
         assertEquals(List.of(new Excecao("src/X.java", "java.regra.x", "validado")), c.excecoes());
