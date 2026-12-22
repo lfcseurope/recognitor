@@ -221,7 +221,7 @@ class CorrecaoTest {
         String st = Files.readString(saida);
         assertTrue(st.contains("M  A.java"), st);
         assertFalse(st.contains("B.java"), "arquivo novo não entra calado: vira proposta\n" + st);
-        assertEquals("B.java", new Propostas(relatorio).pendentes().get(0).caminho());
+        assertEquals("B.java", Correcao.propostas(tmp.resolve("dados"), repo).pendentes().get(0).caminho());
         assertEquals(1, c.path("propostas").asInt());
     }
 
@@ -273,6 +273,23 @@ class CorrecaoTest {
     }
 
     @Test
+    void nomeComAcentoForaDoLoteVolta() throws IOException {
+        Files.writeString(repo.resolve("Ação.java"), "class Acao {}\n");
+        git("add", "Ação.java");
+        git("commit", "-q", "-m", "acao");
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> {
+            escrever(dir.resolve("A.java"), "class A { }\n");
+            escrever(dir.resolve("Ação.java"), "class Acao { int mexido; }\n");
+            escrever(dir.resolve("Novíssimo.java"), "class N {}\n");
+        };
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", mesmo()));
+        assertEquals("class Acao {}\n", Files.readString(repo.resolve("Ação.java")));
+        assertFalse(Files.exists(repo.resolve("Novíssimo.java")));
+        assertEquals("class N {}\n", Correcao.propostas(tmp.resolve("dados"), repo).pendentes().get(0).conteudo());
+    }
+
+    @Test
     void supressaoNovaDesfazLote() throws IOException {
         String antes = Files.readString(repo.resolve("A.java"));
         AgenteFalso f = new AgenteFalso();
@@ -293,7 +310,7 @@ class CorrecaoTest {
         };
         assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", mesmo()));
         assertFalse(Files.exists(repo.resolve("Novo.java")));
-        Proposta p = new Propostas(relatorio).pendentes().get(0);
+        Proposta p = Correcao.propostas(tmp.resolve("dados"), repo).pendentes().get(0);
         assertEquals("Novo.java", p.caminho());
         assertEquals("class Novo {}\n", p.conteudo());
         assertEquals("codex", p.agente());
@@ -401,6 +418,96 @@ class CorrecaoTest {
                 h.toString());
     }
 
+    static final String MA = "{\"utilitario\":\"pmd\",\"regra\":\"Error Prone/EmptyCatchBlock\",\"severidade\":"
+            + "\"baixa\",\"categoria\":\"ma_pratica\",\"arquivo\":\"A.java\",\"linha\":LINHA,\"mensagem\":\"m\"}";
+
+    static String comExecucoes(String estadoSpotbugs, String achados) {
+        return "{\"veredito\":\"REPROVADO\",\"motivos\":[\"x\"],\"execucoes\":[{\"utilitario\":\"spotbugs\","
+                + "\"estado\":\"" + estadoSpotbugs + "\"}],\"novos\":[" + achados + "],\"antigos\":[]}";
+    }
+
+    @Test
+    void utilitarioQueDeixouDeRodarDesfaz() throws IOException {
+        relatorio(comExecucoes("RODOU", MA.replace("LINHA", "1")));
+        String antes = Files.readString(repo.resolve("A.java"));
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("A.java"), "class A { quebrou\n");
+        assertEquals(3, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli",
+                revisor(comExecucoes("FALHOU", ""))));
+        assertEquals(antes, Files.readString(repo.resolve("A.java")));
+        assertTrue(ultimaCorrecao().path("motivo").asText().contains("spotbugs"), ultimaCorrecao().toString());
+    }
+
+    @Test
+    void maisOcorrenciasDaMesmaRegraDesfaz() throws IOException {
+        relatorio(comExecucoes("RODOU", MA.replace("LINHA", "1")));
+        String antes = Files.readString(repo.resolve("A.java"));
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("A.java"), "class A { int x; }\n");
+        assertEquals(3, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli",
+                revisor(comExecucoes("RODOU", MA.replace("LINHA", "1") + "," + MA.replace("LINHA", "2")))));
+        assertEquals(antes, Files.readString(repo.resolve("A.java")));
+        assertEquals("desfeito", ultimaCorrecao().path("resultado").asText());
+    }
+
+    @Test
+    void revisorQueFalhaDesfaz() throws IOException {
+        String antes = Files.readString(repo.resolve("A.java"));
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("A.java"), "class A { }\n");
+        assertEquals(3, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", p -> {
+            throw new IOException("docker caiu");
+        }));
+        assertEquals(antes, Files.readString(repo.resolve("A.java")));
+        JsonNode h = ultimaCorrecao();
+        assertEquals("falhou", h.path("resultado").asText());
+        assertTrue(h.path("motivo").asText().contains("docker caiu"), h.toString());
+    }
+
+    @Test
+    void cliQueFalhaPassaPelaRevisao() throws IOException {
+        final String antes = Files.readString(repo.resolve("A.java"));
+        AgenteFalso f = new AgenteFalso();
+        f.codigo = 1;
+        f.acao = dir -> escrever(dir.resolve("A.java"), "class A { String q(String x) { return \"s\" + x; } }\n");
+        assertEquals(3, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli",
+                revisor(PIOR_EM.replace("ARQ", "A.java"))));
+        assertEquals(antes, Files.readString(repo.resolve("A.java")));
+        assertEquals("desfeito", ultimaCorrecao().path("resultado").asText());
+    }
+
+    @Test
+    void reprovadoSoPorMotivoCorrigeArquivoDoMotivo() throws IOException {
+        Files.writeString(repo.resolve("pom.xml"), "<project>1.0</project>\n");
+        git("add", "pom.xml");
+        git("commit", "-q", "-m", "pom");
+        relatorio("{\"veredito\":\"REPROVADO\",\"motivos\":[\"dependência crítica\"],\"novos\":[],\"antigos\":["
+                + "{\"utilitario\":\"trivy\",\"regra\":\"CVE-1\",\"severidade\":\"critica\",\"categoria\":"
+                + "\"dependencia\",\"arquivo\":\"pom.xml\",\"linha\":1,\"mensagem\":\"suba\"}]}");
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("pom.xml"), "<project>2.0</project>\n");
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", mesmo()));
+        assertEquals("<project>2.0</project>\n", Files.readString(repo.resolve("pom.xml")));
+    }
+
+    @Test
+    void propostaAprovadaDuranteLoteFica() throws IOException {
+        Propostas ps = Correcao.propostas(tmp.resolve("dados"), repo);
+        int n = ps.salvar("Novo.java", "class Novo {}\n", "m", "local", 1);
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> {
+            escrever(dir.resolve("A.java"), "class A { }\n");
+            try {
+                ps.aprovar(n, repo, real);
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", mesmo()));
+        assertEquals("class Novo {}\n", Files.readString(repo.resolve("Novo.java")));
+        assertFalse(ultimaCorrecao().has("fora_do_lote"), ultimaCorrecao().toString());
+    }
+
     @Test
     void revisaoIgualMantem() throws IOException {
         AgenteFalso f = new AgenteFalso();
@@ -444,6 +551,8 @@ class CorrecaoTest {
         assertEquals(1, f.chamados.size());
         String tarefa = f.chamados.get(0).get(f.chamados.get(0).size() - 1);
         assertTrue(tarefa.contains("A.java:2 — NeedBraces — falta chave"), tarefa);
+        assertFalse(tarefa.contains("renomeou"), "a trava 1 desfaz arquivo fora do lote");
+        assertTrue(tarefa.contains("não mude arquivos fora do lote"), tarefa);
         assertTrue(tarefa.contains("Lote 1 de 1") && tarefa.contains("contratos"), tarefa);
         assertEquals(1, revisoes.size(), "uma revisão depois do lote, que é a final");
         assertTrue(saida.stream().anyMatch(l -> l.startsWith("lote 1 de 1")), saida.toString());

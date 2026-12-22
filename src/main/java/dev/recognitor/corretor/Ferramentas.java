@@ -14,6 +14,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -196,12 +197,9 @@ public final class Ferramentas {
     }
 
     private String propor(String caminho, String conteudo, String motivo) throws IOException {
-        Path f = projeto.resolve(caminho).normalize();
-        if (!f.startsWith(projeto) || f.equals(projeto) || Path.of(caminho).isAbsolute()) {
-            throw new IllegalArgumentException(caminho + " fica fora do projeto");
-        }
+        Path f = Propostas.alvoNovo(projeto, caminho);
         String rel = relativo(f);
-        if (Files.exists(f)) {
+        if (Files.exists(f, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException(rel + " já existe: use trocar");
         }
         if (protegido(rel) || segredo(f) || ignorado(rel)) {

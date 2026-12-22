@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
+import java.time.Instant;
 
 /** O agente de correção do Recognitor: um laço curto entre o modelo e as {@link Ferramentas}. */
 public final class Corretor {
@@ -42,13 +44,23 @@ public final class Corretor {
             String resumo) {
     }
 
+    /** O prazo de um lote, o mesmo dos CLIs. */
+    public static final Duration PRAZO = Duration.ofMinutes(60);
+
     private final int maxPassos;
     private final long maxTokens;
+    private final Duration prazo;
 
-    /** Cria o agente com os limites por lote. */
+    /** Cria o agente com os limites por lote e o prazo de 60 minutos, como os CLIs. */
     public Corretor(int maxPassos, long maxTokens) {
+        this(maxPassos, maxTokens, PRAZO);
+    }
+
+    /** Cria o agente com os limites por lote e o prazo do lote. */
+    public Corretor(int maxPassos, long maxTokens, Duration prazo) {
         this.maxPassos = maxPassos;
         this.maxTokens = maxTokens;
+        this.prazo = prazo;
     }
 
     /** Os limites padrão: 80 passos e 400 mil tokens (RECOGNITOR_CORRETOR_TOKENS troca o teto). */
@@ -75,6 +87,7 @@ public final class Corretor {
         long entrada = 0;
         long saida = 0;
         int semFerramenta = 0;
+        final Instant limite = Instant.now().plus(prazo);
         for (int passo = 1; passo <= maxPassos; passo++) {
             Modelo.Resposta r = modelo.responder(mensagens, definicoes);
             entrada += r.tokensEntrada();
@@ -102,6 +115,10 @@ public final class Corretor {
             }
             if (entrada + saida > maxTokens) {
                 return new Resultado(false, passo, entrada, saida, "passou do teto de " + maxTokens + " tokens", "");
+            }
+            if (!Instant.now().isBefore(limite)) {
+                return new Resultado(false, passo, entrada, saida, "passou do prazo de " + prazo.toMinutes()
+                        + " minutos", "");
             }
         }
         return new Resultado(false, maxPassos, entrada, saida, "passou do limite de " + maxPassos + " passos", "");

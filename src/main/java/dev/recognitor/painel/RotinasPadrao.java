@@ -148,10 +148,6 @@ public final class RotinasPadrao implements Rotinas {
     }
 
     private Propostas propostasDoUltimo() {
-        try {
-            return new Propostas(Correcao.ultimoRelatorio(dados, projeto));
-        } catch (IllegalArgumentException e) {
-            return new Propostas(dados.resolve("sem-relatorio"));
-        }
+        return Correcao.propostas(dados, projeto);
     }
 }

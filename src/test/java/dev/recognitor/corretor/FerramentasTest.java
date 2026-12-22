@@ -202,6 +202,18 @@ class FerramentasTest {
     }
 
     @Test
+    void proporArquivoRecusaLinkParaForaGit() throws IOException {
+        Path outro = Files.createDirectories(tmp.resolve("outro"));
+        Files.createSymbolicLink(repo.resolve("docs"), outro);
+        Ferramentas f = ferramentas();
+        for (String c : List.of("docs/x.md", ".git/hooks/pre-commit")) {
+            String r = f.executar("propor_arquivo", args("caminho", c, "conteudo", "x", "motivo", "m"));
+            assertTrue(r.startsWith("ERRO:"), c + " -> " + r);
+        }
+        assertTrue(propostas.pendentes().isEmpty());
+    }
+
+    @Test
     void terminarGuardaResumo() throws IOException {
         Ferramentas f = ferramentas();
         assertFalse(f.terminou());

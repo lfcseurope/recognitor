@@ -111,6 +111,19 @@ class CorretorTest {
     }
 
     @Test
+    void paraNoPrazoDoLote() throws IOException {
+        Roteiro m = new Roteiro();
+        for (int i = 0; i < 10; i++) {
+            m.chama("ler", "{\"arquivo\":\"A.java\"}", 10);
+        }
+        Corretor.Resultado r = new Corretor(80, 400_000, Duration.ZERO).corrigir("corrija", m,
+                ferramentas, log);
+        assertFalse(r.terminou());
+        assertEquals(1, r.passos());
+        assertTrue(r.motivo().contains("prazo"), r.motivo());
+    }
+
+    @Test
     void paraNoLimiteDeTokens() throws IOException {
         Roteiro m = new Roteiro().chama("ler", "{\"arquivo\":\"A.java\"}", 900)
                 .chama("ler", "{\"arquivo\":\"A.java\"}", 900).chama("ler", "{\"arquivo\":\"A.java\"}", 900);

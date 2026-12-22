@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
 
@@ -134,8 +135,8 @@ public final class Correcao {
         }
         if (!lote.isEmpty()) {
             t.append('\n').append(lote).append(". Vão juntos achados novos e antigos (a dívida guardada na linha de"
-                    + " base). Mexa só nos arquivos deste lote; mude outro arquivo só para acompanhar algo que você"
-                    + " renomeou.\n");
+                    + " base). Mexa só nos arquivos deste lote: não mude arquivos fora do lote (o Recognitor desfaz)."
+                    + " Se a correção exigir mudar outro arquivo, deixe o achado e explique.\n");
         }
         if (relatorio.path("motivos").size() > 0) {
             t.append("\nMotivos da reprovação:\n");
@@ -218,6 +219,11 @@ public final class Correcao {
         }
         Set<String> arquivos = new HashSet<>();
         achadosParaCorrigir(rel).forEach(x -> arquivos.add(x.path("arquivo").asText()));
+        for (JsonNode x : semOsAceitos(rel.path("antigos"))) {
+            if ("segredo".equals(x.path("categoria").asText()) || "critica".equals(x.path("severidade").asText())) {
+                arquivos.add(x.path("arquivo").asText());
+            }
+        }
         return rodarLote(p, agente, tarefa(rel), pastaRelatorio, origem, h, new Alvo("", arquivos, 1),
                 new Revisao(revisor, rel));
     }
@@ -348,11 +354,12 @@ public final class Correcao {
         final List<String> protegidosAntes = impressoes(p);
         final Set<String> novosAntes = new HashSet<>(linhas(git(p, "ls-files", "--others", "--exclude-standard")));
         final Map<String, Optional<byte[]>> antes = retrato(p);
-        final int pendentesAntes = new Propostas(pastaRelatorio).pendentes().size();
+        final int pendentesAntes = propostas(dados, p).pendentes().size();
+        final Set<String> aprovadasAntes = aprovadas(p);
         Path log = pastaRelatorio.resolve("correcao-" + agente.id() + alvo.sufixo() + ".log");
         ObjectNode campos = JSON.createObjectNode().put("agente", agente.id()).put("inicio", Instant.now().toString())
                 .put("relatorio", pastaRelatorio.toString()).put("log", log.toString());
-        final String falha = agente.proprio() ? rodarProprio(p, agente, tarefa, pastaRelatorio, alvo, log, campos)
+        final String falha = agente.proprio() ? rodarProprio(p, agente, tarefa, alvo, log, campos)
                 : rodarCli(p, agente, tarefa, log);
         campos.put("fim", Instant.now().toString());
         String recusa = null;
@@ -365,11 +372,14 @@ public final class Correcao {
             h.registrar("correcao", origem, campos.put("resultado", "recusada").put("motivo", recusa));
             return 1;
         }
-        proporCriados(p, criados(p, novosAntes), pastaRelatorio, agente, alvo.numero());
-        int propostas = new Propostas(pastaRelatorio).pendentes().size() - pendentesAntes;
+        proporCriados(p, criados(p, novosAntes), agente, alvo.numero());
+        int propostas = propostas(dados, p).pendentes().size() - pendentesAntes;
         campos.put("propostas", propostas);
         List<String> mudados = mudados(p, antes);
-        List<String> fora = mudados.stream().filter(f -> !alvo.arquivos().contains(f)).toList();
+        Set<String> aprovadasAgora = aprovadas(p);
+        aprovadasAgora.removeAll(aprovadasAntes);
+        List<String> fora = mudados.stream().filter(f -> !alvo.arquivos().contains(f) && !aprovadasAgora.contains(f))
+                .toList();
         List<String> dentro = mudados.stream().filter(alvo.arquivos()::contains).toList();
         if (!fora.isEmpty()) {
             restaurar(p, fora, antes);
@@ -387,7 +397,7 @@ public final class Correcao {
                             + "): o lote foi desfeito"));
             return 1;
         }
-        if (falha != null && (!agente.proprio() || dentro.isEmpty())) {
+        if (falha != null && dentro.isEmpty()) {
             h.registrar("correcao", origem, campos.put("resultado", "falhou").put("motivo", falha));
             return 3;
         }
@@ -398,10 +408,20 @@ public final class Correcao {
             return 3;
         }
         preparar(p, List.of());
-        Path nova = revisao.revisor().revisar(p);
-        JsonNode depois = JSON.readTree(nova.resolve("relatorio.json").toFile());
-        Set<String> piores = new TreeSet<>(reprovam(depois, alvo.arquivos()));
-        piores.removeAll(reprovam(revisao.atual(), alvo.arquivos()));
+        Path nova;
+        JsonNode depois;
+        try {
+            nova = revisao.revisor().revisar(p);
+            depois = JSON.readTree(nova.resolve("relatorio.json").toFile());
+        } catch (IOException | RuntimeException e) {
+            restaurar(p, dentro, antes);
+            preparar(p, List.of());
+            revisao.desatualizar();
+            h.registrar("correcao", origem, campos.put("resultado", "falhou").put("motivo",
+                    "a revisão depois do lote falhou (" + e.getMessage() + "): o lote foi desfeito"));
+            return 3;
+        }
+        List<String> piores = piorou(revisao.atual(), depois, alvo.arquivos());
         if (!piores.isEmpty()) {
             restaurar(p, dentro, antes);
             preparar(p, List.of());
@@ -419,15 +439,42 @@ public final class Correcao {
         return 0;
     }
 
-    /** Os achados que reprovam nos arquivos dados, como "arquivo: regra", menos os aceitos pelo dono. */
-    private static Set<String> reprovam(JsonNode relatorio, Set<String> arquivos) {
-        Set<String> out = new TreeSet<>();
+    /**
+     * O que piorou de uma revisão para a outra: utilitário que rodava e deixou de rodar, e mais ocorrências de um
+     * achado que reprova (por arquivo e regra) nos arquivos do lote.
+     */
+    static List<String> piorou(JsonNode antes, JsonNode depois, Set<String> arquivos) {
+        List<String> out = new ArrayList<>();
+        Set<String> rodavam = new TreeSet<>();
+        for (JsonNode e : antes.path("execucoes")) {
+            if ("RODOU".equals(e.path("estado").asText())) {
+                rodavam.add(e.path("utilitario").asText());
+            }
+        }
+        for (JsonNode e : depois.path("execucoes")) {
+            if (rodavam.contains(e.path("utilitario").asText()) && !"RODOU".equals(e.path("estado").asText())) {
+                out.add(e.path("utilitario").asText() + " deixou de rodar (" + e.path("estado").asText() + ")");
+            }
+        }
+        Map<String, Integer> eram = reprovam(antes, arquivos);
+        reprovam(depois, arquivos).forEach((k, n) -> {
+            int m = eram.getOrDefault(k, 0);
+            if (n > m) {
+                out.add(k + (m > 0 ? " (" + m + " → " + n + ")" : ""));
+            }
+        });
+        return out;
+    }
+
+    /** Quantos achados reprovam nos arquivos dados, por "arquivo: regra", menos os aceitos pelo dono. */
+    private static Map<String, Integer> reprovam(JsonNode relatorio, Set<String> arquivos) {
+        Map<String, Integer> out = new TreeMap<>();
         for (String lista : List.of("novos", "antigos")) {
             for (JsonNode a : relatorio.path(lista)) {
                 if (reprova(a) && arquivos.contains(a.path("arquivo").asText())
                         && !a.path("excecao_aceita").asBoolean(false)
                         && !a.path("falso_positivo_aceito").asBoolean(false)) {
-                    out.add(a.path("arquivo").asText() + ": " + a.path("regra").asText());
+                    out.merge(a.path("arquivo").asText() + ": " + a.path("regra").asText(), 1, Integer::sum);
                 }
             }
         }
@@ -473,11 +520,26 @@ public final class Correcao {
         }
     }
 
+    /**
+     * As propostas de arquivo novo do projeto. Ficam por projeto (e não na pasta de um relatório) porque cada lote
+     * gera uma revisão nova, e o dono precisa achá-las depois de qualquer uma.
+     */
+    public static Propostas propostas(Path dados, Path projeto) {
+        return new Propostas(dados.resolve(Lancador.nomeDoProjeto(projeto.toAbsolutePath().normalize())));
+    }
+
+    /** Os caminhos das propostas que o dono já aprovou (ele pode aprovar durante um lote, pelo painel). */
+    private Set<String> aprovadas(Path p) throws IOException {
+        Set<String> out = new HashSet<>();
+        propostas(dados, p).todas().stream().filter(x -> "aprovada".equals(x.estado())).forEach(x -> out.add(x
+                .caminho()));
+        return out;
+    }
+
     /** Roda o agente próprio; devolve o motivo da falha, ou null se ele terminou o lote. */
-    private String rodarProprio(Path p, Agente agente, String tarefa, Path pastaRelatorio, Alvo alvo, Path log,
-            ObjectNode campos) {
+    private String rodarProprio(Path p, Agente agente, String tarefa, Alvo alvo, Path log, ObjectNode campos) {
         try {
-            Ferramentas f = new Ferramentas(p, alvo.arquivos(), Config.ler(p), ex, new Propostas(pastaRelatorio),
+            Ferramentas f = new Ferramentas(p, alvo.arquivos(), Config.ler(p), ex, propostas(dados, p),
                     agente.id(), alvo.numero());
             Corretor.Resultado r = Corretor.padrao().corrigir(tarefa, modelos.apply(agente), f, log);
             campos.put("passos", r.passos()).put("tokens_entrada", r.tokensEntrada())
@@ -498,9 +560,9 @@ public final class Correcao {
     }
 
     /** Os arquivos criados pelo agente saem da árvore e viram propostas para o dono aprovar. */
-    private static void proporCriados(Path p, List<String> criados, Path pastaRelatorio, Agente agente, int lote)
+    private void proporCriados(Path p, List<String> criados, Agente agente, int lote)
             throws IOException {
-        Propostas propostas = new Propostas(pastaRelatorio);
+        Propostas propostas = propostas(dados, p);
         for (String f : criados) {
             Path arq = p.resolve(f);
             propostas.salvar(f, texto(ler(arq)), "criado pelo agente " + agente.id() + " durante a correção",
@@ -603,7 +665,7 @@ public final class Correcao {
     private String git(Path p, String... args) throws IOException {
         Path out = Files.createTempFile("recognitor-corr", ".txt");
         try {
-            List<String> cmd = new ArrayList<>(List.of("git", "-C", p.toString()));
+            List<String> cmd = new ArrayList<>(List.of("git", "-C", p.toString(), "-c", "core.quotePath=false"));
             cmd.addAll(List.of(args));
             ex.rodar(cmd, p, Duration.ofMinutes(1), out);
             return Files.readString(out, StandardCharsets.UTF_8).strip();

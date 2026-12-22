@@ -102,4 +102,26 @@ class PropostasTest {
         assertThrows(IllegalArgumentException.class, () -> p.aprovar(n, repo, ex));
         assertFalse(Files.exists(tmp.resolve("fora.txt")));
     }
+
+    @Test
+    void aprovarRecusaPastaLinkParaFora() throws IOException {
+        Path outro = Files.createDirectories(tmp.resolve("outro"));
+        Files.createSymbolicLink(repo.resolve("docs"), outro);
+        Propostas p = new Propostas(pasta);
+        int n = p.salvar("docs/x.md", "x", "m", "local", 1);
+        int g = p.salvar(".git/hooks/pre-commit", "x", "m", "local", 1);
+        assertThrows(IllegalArgumentException.class, () -> p.aprovar(n, repo, ex));
+        assertThrows(IllegalArgumentException.class, () -> p.aprovar(g, repo, ex));
+        assertFalse(Files.exists(outro.resolve("x.md")));
+        assertFalse(Files.exists(repo.resolve(".git/hooks/pre-commit")));
+    }
+
+    @Test
+    void aprovarRecusaLinkPendente() throws IOException {
+        Files.createSymbolicLink(repo.resolve("L.java"), tmp.resolve("nao-existe.java"));
+        Propostas p = new Propostas(pasta);
+        int n = p.salvar("L.java", "x", "m", "local", 1);
+        assertThrows(IllegalStateException.class, () -> p.aprovar(n, repo, ex));
+        assertFalse(Files.exists(tmp.resolve("nao-existe.java")));
+    }
 }

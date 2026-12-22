@@ -7,7 +7,9 @@ import dev.recognitor.comum.Executor;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -76,23 +78,53 @@ public final class Propostas {
     public Proposta aprovar(int numero, Path projeto, Executor ex) throws IOException {
         Proposta p = pendente(numero);
         Path raiz = projeto.toAbsolutePath().normalize();
-        Path alvo = raiz.resolve(p.caminho()).normalize();
-        if (!alvo.startsWith(raiz) || alvo.equals(raiz)) {
-            throw new IllegalArgumentException("proposta " + numero + ": caminho fora do projeto: " + p.caminho());
+        Path alvo;
+        try {
+            alvo = alvoNovo(raiz, p.caminho());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("proposta " + numero + ": " + e.getMessage(), e);
         }
-        if (Files.exists(alvo)) {
+        if (Files.exists(alvo, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalStateException("proposta " + numero + ": " + p.caminho() + " já existe");
         }
         Path pai = alvo.getParent();
         if (pai != null) {
             Files.createDirectories(pai);
         }
-        Files.writeString(alvo, p.conteudo(), StandardCharsets.UTF_8);
-        ex.rodar(List.of("git", "-C", raiz.toString(), "add", "--", raiz.relativize(alvo).toString()), raiz,
-                Duration.ofMinutes(1), null);
+        Files.writeString(alvo, p.conteudo(), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+        Executor.Resultado r = ex.rodar(List.of("git", "-C", raiz.toString(), "add", "--",
+                raiz.relativize(alvo).toString()), raiz, Duration.ofMinutes(1), null);
+        if (r.codigo() != 0) {
+            Files.deleteIfExists(alvo);
+            throw new IllegalStateException("proposta " + numero + ": git add falhou: " + r.stderrFim().strip());
+        }
         Proposta feita = com(p, "aprovada");
         gravar(feita);
         return feita;
+    }
+
+    /**
+     * O caminho de um arquivo novo dentro do projeto, conferido de verdade: sem sair por "..", por caminho absoluto
+     * ou por pasta que é link para fora, e nunca dentro de .git.
+     *
+     * @throws IllegalArgumentException se o caminho não serve
+     */
+    public static Path alvoNovo(Path raiz, String caminho) throws IOException {
+        Path alvo = raiz.resolve(caminho).normalize();
+        if (Path.of(caminho).isAbsolute() || !alvo.startsWith(raiz) || alvo.equals(raiz)) {
+            throw new IllegalArgumentException(caminho + " fica fora do projeto");
+        }
+        if (".git".equals(raiz.relativize(alvo).getName(0).toString())) {
+            throw new IllegalArgumentException(caminho + " fica dentro de .git");
+        }
+        Path existente = alvo.getParent();
+        while (existente != null && !Files.exists(existente)) {
+            existente = existente.getParent();
+        }
+        if (existente == null || !existente.toRealPath().startsWith(raiz.toRealPath())) {
+            throw new IllegalArgumentException(caminho + " aponta para fora do projeto");
+        }
+        return alvo;
     }
 
     /** Descarta a proposta. */

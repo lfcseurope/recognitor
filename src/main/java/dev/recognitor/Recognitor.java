@@ -187,7 +187,7 @@ public final class Recognitor {
         try {
             return corrigirCom(correcao, projeto, agente, relatorio, origem, antigos);
         } finally {
-            int pendentes = new Propostas(relatorio).pendentes().size();
+            int pendentes = Correcao.propostas(Lancador.pastaDeDados(), projeto).pendentes().size();
             if (pendentes > 0) {
                 System.out.println(pendentes + " arquivos novos esperando a sua aprovação: recognitor propostas "
                         + projeto);
@@ -225,7 +225,7 @@ public final class Recognitor {
             throw new IllegalArgumentException("use: recognitor propostas <caminho> [--aprovar N | --recusar N]");
         }
         Path projeto = Path.of(args[0]).toAbsolutePath().normalize();
-        Propostas propostas = new Propostas(Correcao.ultimoRelatorio(Lancador.pastaDeDados(), projeto));
+        Propostas propostas = Correcao.propostas(Lancador.pastaDeDados(), projeto);
         if (args.length == 1) {
             List<Proposta> pendentes = propostas.pendentes();
             if (pendentes.isEmpty()) {
