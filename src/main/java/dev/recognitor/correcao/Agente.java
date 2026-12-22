@@ -47,6 +47,9 @@ public enum Agente {
         switch (this) {
             case LOCAL -> {
                 cmd.addAll(codex());
+                // Sem os apps da conta do ChatGPT: as ferramentas deles (Linear e outros) somam ~200 mil tokens
+                // em cada pedido, o que a IA local não aguenta (o InferSSD cai com GGML_ASSERT ao reservar o grafo).
+                cmd.addAll(List.of("-c", "features.apps=false"));
                 cmd.addAll(List.of("-c", "model_provider=inferssd",
                         "-c", "model_providers.inferssd.name=\"InferSSD\"",
                         "-c", "model_providers.inferssd.base_url=\"" + ia.url() + "\"",

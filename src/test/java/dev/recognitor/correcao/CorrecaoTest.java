@@ -232,6 +232,8 @@ class CorrecaoTest {
         assertTrue(c.contains("approval_policy=\"never\""));
         assertTrue(c.contains("model_providers.inferssd.stream_idle_timeout_ms=3600000"),
                 "a IA local demora mais de 5 minutos para ler o prompt; o Codex não pode desistir antes");
+        assertTrue(c.contains("features.apps=false"),
+                "os apps da conta do ChatGPT mandam ~200 mil tokens de ferramentas e derrubam o InferSSD");
         assertEquals("modelo-local", c.get(c.indexOf("-m") + 1));
         assertEquals("tarefa", c.get(c.size() - 1));
         assertFalse(Agente.CLAUDE.comando("t", IA).contains("--dangerously-skip-permissions"));
