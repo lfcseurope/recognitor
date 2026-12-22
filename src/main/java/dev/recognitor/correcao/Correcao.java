@@ -126,22 +126,23 @@ public final class Correcao {
         return t.toString();
     }
 
-    /** Os achados novos que o agente deve corrigir: todos, menos as exceções aceitas pelo dono. */
+    /** Os achados novos que o agente deve corrigir: todos, menos os que o dono aceitou. */
     static List<JsonNode> achadosParaCorrigir(JsonNode relatorio) {
-        List<JsonNode> lista = new ArrayList<>();
-        for (JsonNode a : relatorio.path("novos")) {
-            if (!a.path("excecao_aceita").asBoolean(false)) {
-                lista.add(a);
-            }
-        }
+        return semOsAceitos(relatorio.path("novos"));
+    }
+
+    /** Os achados novos e antigos que o agente deve corrigir, menos os que o dono aceitou. */
+    static List<JsonNode> achadosComAntigos(JsonNode relatorio) {
+        List<JsonNode> lista = new ArrayList<>(achadosParaCorrigir(relatorio));
+        lista.addAll(semOsAceitos(relatorio.path("antigos")));
         return lista;
     }
 
-    /** Os achados novos e antigos que o agente deve corrigir, menos as exceções aceitas pelo dono. */
-    static List<JsonNode> achadosComAntigos(JsonNode relatorio) {
-        List<JsonNode> lista = new ArrayList<>(achadosParaCorrigir(relatorio));
-        for (JsonNode a : relatorio.path("antigos")) {
-            if (!a.path("excecao_aceita").asBoolean(false)) {
+    /** Tira as exceções e os falsos positivos de segredo que o dono aceitou no recognitor.yml. */
+    private static List<JsonNode> semOsAceitos(JsonNode achados) {
+        List<JsonNode> lista = new ArrayList<>();
+        for (JsonNode a : achados) {
+            if (!a.path("excecao_aceita").asBoolean(false) && !a.path("falso_positivo_aceito").asBoolean(false)) {
                 lista.add(a);
             }
         }

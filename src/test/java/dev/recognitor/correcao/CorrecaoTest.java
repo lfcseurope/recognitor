@@ -139,6 +139,25 @@ class CorrecaoTest {
     }
 
     @Test
+    void tarefaNaoMandaCorrigirFalsoPositivoAceito() throws IOException {
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":["
+                + AVISO.replace("}", ",\"falso_positivo_aceito\":true}") + "]}");
+        String t = Correcao.tarefa(JSON.readTree(relatorio.resolve("relatorio.json").toFile()));
+        assertFalse(t.contains("ci.yml"), t);
+    }
+
+    @Test
+    void comAntigosIgnoraOsAceitosPeloDono() throws IOException {
+        String falso = achado("A.java", 1).replace("}", ",\"falso_positivo_aceito\":true}");
+        String excecao = achado("B.java", 2).replace("}", ",\"excecao_aceita\":true}");
+        JsonNode rel = JSON.readTree("{\"novos\":[" + falso + "],\"antigos\":[" + excecao + ","
+                + achado("C.java", 3) + "]}");
+        List<JsonNode> achados = Correcao.achadosComAntigos(rel);
+        assertEquals(1, achados.size(), achados.toString());
+        assertEquals("C.java", achados.get(0).path("arquivo").asText());
+    }
+
+    @Test
     void semNadaParaCorrigirNinguemEhChamado() throws IOException {
         relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[]}");
         AgenteFalso f = new AgenteFalso();

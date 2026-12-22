@@ -257,7 +257,7 @@ public final class Runner {
                 .toList();
         Relatorio.Cabecalho cab = new Relatorio.Cabecalho(opcoes.projetoNome(), opcoes.arvore(), inicio,
                 opcoes.solicitante(), false, opcoes.respeitarSupressoes(), c.descricaoDaGravidade());
-        List<Achado> excecoes = s.novos().stream().filter(a -> Regua.excecaoAceita(a, c)).toList();
+        List<Achado> excecoes = achados.stream().filter(a -> Regua.excecaoAceita(a, c)).toList();
         Relatorio.escrever(opcoes.saida(), cab, v, execucoes, s, aceitos, excecoes);
         ObjectNode vj = JSON.createObjectNode().put("estado", v.estado().name()).put("codigo", v.codigoSaida());
         Files.writeString(opcoes.saida().resolve("veredito.json"), vj.toString() + "\n");
