@@ -348,6 +348,7 @@ public final class Correcao {
         final List<String> protegidosAntes = impressoes(p);
         final Set<String> novosAntes = new HashSet<>(linhas(git(p, "ls-files", "--others", "--exclude-standard")));
         final Map<String, Optional<byte[]>> antes = retrato(p);
+        final int pendentesAntes = new Propostas(pastaRelatorio).pendentes().size();
         Path log = pastaRelatorio.resolve("correcao-" + agente.id() + alvo.sufixo() + ".log");
         ObjectNode campos = JSON.createObjectNode().put("agente", agente.id()).put("inicio", Instant.now().toString())
                 .put("relatorio", pastaRelatorio.toString()).put("log", log.toString());
@@ -364,7 +365,8 @@ public final class Correcao {
             h.registrar("correcao", origem, campos.put("resultado", "recusada").put("motivo", recusa));
             return 1;
         }
-        int propostas = proporCriados(p, criados(p, novosAntes), pastaRelatorio, agente, alvo.numero());
+        proporCriados(p, criados(p, novosAntes), pastaRelatorio, agente, alvo.numero());
+        int propostas = new Propostas(pastaRelatorio).pendentes().size() - pendentesAntes;
         campos.put("propostas", propostas);
         List<String> mudados = mudados(p, antes);
         List<String> fora = mudados.stream().filter(f -> !alvo.arquivos().contains(f)).toList();
@@ -496,7 +498,7 @@ public final class Correcao {
     }
 
     /** Os arquivos criados pelo agente saem da árvore e viram propostas para o dono aprovar. */
-    private static int proporCriados(Path p, List<String> criados, Path pastaRelatorio, Agente agente, int lote)
+    private static void proporCriados(Path p, List<String> criados, Path pastaRelatorio, Agente agente, int lote)
             throws IOException {
         Propostas propostas = new Propostas(pastaRelatorio);
         for (String f : criados) {
@@ -505,7 +507,6 @@ public final class Correcao {
                     agente.id(), lote);
             Files.deleteIfExists(arq);
         }
-        return criados.size();
     }
 
     /** O conteúdo atual dos arquivos que já diferem do HEAD (de lotes anteriores ou do dono). */

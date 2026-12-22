@@ -241,6 +241,7 @@ class CorrecaoTest {
     void agenteProprioCorrigeComModeloFalso() throws IOException {
         Modelo m = roteiro("trocar", "{\"arquivo\":\"A.java\",\"antigo\":\"catch (Exception e) { }\","
                 + "\"novo\":\"catch (Exception e) { throw new IllegalStateException(e); }\"}",
+                "propor_arquivo", "{\"caminho\":\"Novo.java\",\"conteudo\":\"class Novo {}\\n\",\"motivo\":\"m\"}",
                 "terminar", "{\"resumo\":\"corrigi o catch\"}");
         AgenteFalso f = new AgenteFalso();
         Correcao c = new Correcao(f, tmp.resolve("dados"), IA, a -> m);
@@ -249,8 +250,9 @@ class CorrecaoTest {
         assertTrue(Files.readString(repo.resolve("A.java")).contains("IllegalStateException"));
         JsonNode h = ultimaCorrecao();
         assertEquals("ok", h.path("resultado").asText());
-        assertEquals(2000, h.path("tokens_entrada").asLong());
-        assertEquals(2, h.path("passos").asInt());
+        assertEquals(3000, h.path("tokens_entrada").asLong());
+        assertEquals(3, h.path("passos").asInt());
+        assertEquals(1, h.path("propostas").asInt(), "a proposta do agente próprio conta");
         assertTrue(h.path("resumo").asText().contains("corrigi o catch"), h.toString());
     }
 
