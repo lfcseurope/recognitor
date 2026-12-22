@@ -191,7 +191,8 @@ public final class Recognitor {
             });
             return codigo;
         }
-        int codigo = correcao.executar(projeto, agente, relatorio, origem);
+        int codigo = correcao.executar(projeto, agente, relatorio, origem,
+                Correcao.revisorPadrao(Lancador.pastaDeDados(), new Lancador.Opcoes("dono", false, null, false)));
         System.out.println(switch (codigo) {
             case 0 -> "correção aplicada e preparada; rode a revisão de novo";
             case 1 -> "correção RECUSADA (veja o histórico): o agente fez commit ou mexeu na configuração";

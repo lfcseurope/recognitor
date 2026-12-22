@@ -88,7 +88,8 @@ public final class RotinasPadrao implements Rotinas {
             });
             return String.join("\n", linhas);
         }
-        int codigo = correcao.executar(projeto, a, relatorio, ORIGEM);
+        int codigo = correcao.executar(projeto, a, relatorio, ORIGEM, Correcao.revisorPadrao(dados,
+                new Lancador.Opcoes(ORIGEM, false, null, respeitar)));
         return switch (codigo) {
             case 0 -> "correção aplicada; nova revisão: " + revisar(false, respeitar);
             case 1 -> "correção RECUSADA: o agente fez commit ou mexeu na configuração (veja o histórico)";

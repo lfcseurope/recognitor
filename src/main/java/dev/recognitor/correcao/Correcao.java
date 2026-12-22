@@ -206,7 +206,8 @@ public final class Correcao {
      * @return 0 corrigido (mudanças preparadas para a nova revisão), 1 recusado pelas travas, 3 o agente falhou ou
      *     não mudou nada, {@link #NADA_A_CORRIGIR} se a revisão não deixou achados (o agente nem é chamado)
      */
-    public int executar(Path projeto, Agente agente, Path pastaRelatorio, String origem) throws IOException {
+    public int executar(Path projeto, Agente agente, Path pastaRelatorio, String origem, Revisor revisor)
+            throws IOException {
         Path p = projeto.toAbsolutePath().normalize();
         JsonNode rel = JSON.readTree(pastaRelatorio.resolve("relatorio.json").toFile());
         Historico h = new Historico(dados, Lancador.nomeDoProjeto(p));
@@ -217,7 +218,8 @@ public final class Correcao {
         }
         Set<String> arquivos = new HashSet<>();
         achadosParaCorrigir(rel).forEach(x -> arquivos.add(x.path("arquivo").asText()));
-        return rodarLote(p, agente, tarefa(rel), pastaRelatorio, origem, h, new Alvo("", arquivos, 1));
+        return rodarLote(p, agente, tarefa(rel), pastaRelatorio, origem, h, new Alvo("", arquivos, 1),
+                new Revisao(revisor, rel));
     }
 
     /**
@@ -250,6 +252,7 @@ public final class Correcao {
             return NADA_A_CORRIGIR;
         }
         List<Lotes.Lote> lotes = Lotes.dividir(achados, Lotes.MAXIMO);
+        Revisao revisao = new Revisao(revisor, rel);
         Progresso progresso = Progresso.ler(pasta);
         int corrigidos = 0;
         int pendentes = 0;
@@ -264,7 +267,7 @@ public final class Correcao {
             String cabecalho = "Lote " + (i + 1) + " de " + lotes.size() + " (" + lote.achados().size()
                     + " achados em " + lote.arquivos().size() + " arquivos)";
             int codigo = rodarLote(p, agente, tarefa(rel, lote.achados(), cabecalho), pasta, origem, h,
-                    new Alvo("-lote-" + (i + 1), Set.copyOf(lote.arquivos()), i + 1));
+                    new Alvo("-lote-" + (i + 1), Set.copyOf(lote.arquivos()), i + 1), revisao);
             saida.println(nome + ": " + lote.achados().size() + " achados em " + lote.arquivos().size()
                     + " arquivos — " + switch (codigo) {
                         case 0 -> "corrigido";
@@ -284,7 +287,7 @@ public final class Correcao {
             return NADA_A_CORRIGIR;
         }
         if (corrigidos > 0) {
-            Path fim = revisor.revisar(p);
+            Path fim = revisao.atualizada() ? revisao.pasta() : revisor.revisar(p);
             saida.println("revisão final: " + JSON.readTree(fim.resolve("relatorio.json").toFile())
                     .path("veredito").asText() + " — " + fim);
         }
@@ -340,7 +343,7 @@ public final class Correcao {
      * Códigos como {@link #executar}.
      */
     private int rodarLote(Path p, Agente agente, String tarefa, Path pastaRelatorio, String origem, Historico h,
-            Alvo alvo) throws IOException {
+            Alvo alvo, Revisao revisao) throws IOException {
         final String headAntes = git(p, "rev-parse", "HEAD");
         final List<String> protegidosAntes = impressoes(p);
         final Set<String> novosAntes = new HashSet<>(linhas(git(p, "ls-files", "--others", "--exclude-standard")));
@@ -393,12 +396,79 @@ public final class Correcao {
             return 3;
         }
         preparar(p, List.of());
+        Path nova = revisao.revisor().revisar(p);
+        JsonNode depois = JSON.readTree(nova.resolve("relatorio.json").toFile());
+        Set<String> piores = new TreeSet<>(reprovam(depois, alvo.arquivos()));
+        piores.removeAll(reprovam(revisao.atual(), alvo.arquivos()));
+        if (!piores.isEmpty()) {
+            restaurar(p, dentro, antes);
+            preparar(p, List.of());
+            revisao.desatualizar();
+            h.registrar("correcao", origem, campos.put("resultado", "desfeito").put("motivo",
+                    "a revisão piorou nos arquivos do lote (" + String.join("; ", piores) + "): o lote foi desfeito"));
+            return 3;
+        }
+        revisao.atualizar(nova, depois);
         if (falha != null) {
             h.registrar("correcao", origem, campos.put("resultado", "parcial").put("motivo", falha));
             return 3;
         }
         h.registrar("correcao", origem, campos.put("resultado", "ok"));
         return 0;
+    }
+
+    /** Os achados que reprovam nos arquivos dados, como "arquivo: regra", menos os aceitos pelo dono. */
+    private static Set<String> reprovam(JsonNode relatorio, Set<String> arquivos) {
+        Set<String> out = new TreeSet<>();
+        for (String lista : List.of("novos", "antigos")) {
+            for (JsonNode a : relatorio.path(lista)) {
+                if (reprova(a) && arquivos.contains(a.path("arquivo").asText())
+                        && !a.path("excecao_aceita").asBoolean(false)
+                        && !a.path("falso_positivo_aceito").asBoolean(false)) {
+                    out.add(a.path("arquivo").asText() + ": " + a.path("regra").asText());
+                }
+            }
+        }
+        return out;
+    }
+
+    /** A revisão de referência entre os lotes: cada lote compara com a última revisão que ficou valendo. */
+    static final class Revisao {
+        private final Revisor revisor;
+        private JsonNode atual;
+        private Path pasta;
+        private boolean atualizada;
+
+        Revisao(Revisor revisor, JsonNode atual) {
+            this.revisor = revisor;
+            this.atual = atual;
+        }
+
+        Revisor revisor() {
+            return revisor;
+        }
+
+        JsonNode atual() {
+            return atual;
+        }
+
+        Path pasta() {
+            return pasta;
+        }
+
+        boolean atualizada() {
+            return atualizada;
+        }
+
+        void atualizar(Path novaPasta, JsonNode relatorio) {
+            pasta = novaPasta;
+            atual = relatorio;
+            atualizada = true;
+        }
+
+        void desatualizar() {
+            atualizada = false;
+        }
     }
 
     /** Roda o agente próprio; devolve o motivo da falha, ou null se ele terminou o lote. */

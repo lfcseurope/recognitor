@@ -167,7 +167,7 @@ class CorrecaoTest {
     void semNadaParaCorrigirNinguemEhChamado() throws IOException {
         relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[]}");
         AgenteFalso f = new AgenteFalso();
-        assertEquals(Correcao.NADA_A_CORRIGIR, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli"));
+        assertEquals(Correcao.NADA_A_CORRIGIR, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli", mesmo()));
         assertTrue(f.chamados.isEmpty());
         assertEquals("nada_a_corrigir", ultimaCorrecao().path("resultado").asText());
     }
@@ -175,7 +175,7 @@ class CorrecaoTest {
     @Test
     void agenteQueNaoMudaNadaNaoContaComoCorrigido() throws IOException {
         AgenteFalso f = new AgenteFalso();
-        assertEquals(3, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli"));
+        assertEquals(3, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli", mesmo()));
         JsonNode c = ultimaCorrecao();
         assertEquals("sem_mudancas", c.path("resultado").asText());
         assertTrue(c.path("motivo").asText().contains("não mudou nada"), c.toString());
@@ -192,7 +192,7 @@ class CorrecaoTest {
                 throw new IllegalStateException(e);
             }
         };
-        assertEquals(1, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "painel"));
+        assertEquals(1, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "painel", mesmo()));
         assertEquals("recusada", ultimaCorrecao().path("resultado").asText());
         assertTrue(ultimaCorrecao().path("motivo").asText().contains("commit"));
     }
@@ -201,7 +201,7 @@ class CorrecaoTest {
     void agenteQueMexeNoRecognitorYmlEhRecusado() throws IOException {
         AgenteFalso f = new AgenteFalso();
         f.acao = dir -> escrever(dir.resolve("recognitor.yml"), "pmd: { modo: so_relatorio }\n");
-        assertEquals(1, correcao(f).executar(repo, Agente.CODEX, relatorio, "painel"));
+        assertEquals(1, correcao(f).executar(repo, Agente.CODEX, relatorio, "painel", mesmo()));
         assertTrue(ultimaCorrecao().path("motivo").asText().contains("recognitor.yml"));
     }
 
@@ -212,7 +212,7 @@ class CorrecaoTest {
             escrever(dir.resolve("A.java"), "class A { }\n");
             escrever(dir.resolve("B.java"), "class B { }\n");
         };
-        assertEquals(0, correcao(f).executar(repo, Agente.AGY, relatorio, "painel"));
+        assertEquals(0, correcao(f).executar(repo, Agente.AGY, relatorio, "painel", mesmo()));
         JsonNode c = ultimaCorrecao();
         assertEquals("ok", c.path("resultado").asText());
         assertEquals("agy", c.path("agente").asText());
@@ -244,7 +244,7 @@ class CorrecaoTest {
                 "terminar", "{\"resumo\":\"corrigi o catch\"}");
         AgenteFalso f = new AgenteFalso();
         Correcao c = new Correcao(f, tmp.resolve("dados"), IA, a -> m);
-        assertEquals(0, c.executar(repo, Agente.LOCAL, relatorio, "cli"));
+        assertEquals(0, c.executar(repo, Agente.LOCAL, relatorio, "cli", mesmo()));
         assertTrue(f.chamados.isEmpty(), "nenhum CLI é chamado");
         assertTrue(Files.readString(repo.resolve("A.java")).contains("IllegalStateException"));
         JsonNode h = ultimaCorrecao();
@@ -264,7 +264,7 @@ class CorrecaoTest {
             escrever(dir.resolve("A.java"), "class A { }\n");
             escrever(dir.resolve("C.java"), "class C { int mexido; }\n");
         };
-        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli"));
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", mesmo()));
         assertEquals("class C {}\n", Files.readString(repo.resolve("C.java")));
         assertEquals("class A { }\n", Files.readString(repo.resolve("A.java")));
         assertEquals("C.java", ultimaCorrecao().path("fora_do_lote").get(0).asText());
@@ -275,7 +275,7 @@ class CorrecaoTest {
         String antes = Files.readString(repo.resolve("A.java"));
         AgenteFalso f = new AgenteFalso();
         f.acao = dir -> escrever(dir.resolve("A.java"), "class A { void f() { } } // NOPMD\n");
-        assertEquals(1, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli"));
+        assertEquals(1, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli", mesmo()));
         assertEquals(antes, Files.readString(repo.resolve("A.java")));
         JsonNode h = ultimaCorrecao();
         assertEquals("recusada", h.path("resultado").asText());
@@ -289,7 +289,7 @@ class CorrecaoTest {
             escrever(dir.resolve("A.java"), "class A { }\n");
             escrever(dir.resolve("Novo.java"), "class Novo {}\n");
         };
-        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli"));
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", mesmo()));
         assertFalse(Files.exists(repo.resolve("Novo.java")));
         Proposta p = new Propostas(relatorio).pendentes().get(0);
         assertEquals("Novo.java", p.caminho());
@@ -311,7 +311,7 @@ class CorrecaoTest {
     void agenteQueFalhaDaErro() throws IOException {
         AgenteFalso f = new AgenteFalso();
         f.codigo = 1;
-        assertEquals(3, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli"));
+        assertEquals(3, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli", mesmo()));
         assertEquals("falhou", ultimaCorrecao().path("resultado").asText());
     }
 
@@ -371,6 +371,52 @@ class CorrecaoTest {
         };
     }
 
+    /** O revisor falso que devolve o mesmo relatório de antes: a revisão não piorou. */
+    Correcao.Revisor mesmo() {
+        return p -> {
+            Path pasta = Files.createDirectories(tmp.resolve("rev" + revisoes.size()));
+            Files.copy(relatorio.resolve("relatorio.json"), pasta.resolve("relatorio.json"));
+            revisoes.add(pasta);
+            return pasta;
+        };
+    }
+
+    static final String PIOR_EM = "{\"veredito\":\"REPROVADO\",\"motivos\":[\"x\"],\"novos\":[{\"utilitario\":"
+            + "\"semgrep\",\"regra\":\"sql\",\"severidade\":\"alta\",\"categoria\":\"seguranca\",\"arquivo\":"
+            + "\"ARQ\",\"linha\":1,\"mensagem\":\"SQL concatenado\"}],\"antigos\":[]}";
+
+    @Test
+    void revisaoPiorDesfazLote() throws IOException {
+        String antes = Files.readString(repo.resolve("A.java"));
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("A.java"), "class A { String q(String x) { return \"s\" + x; } }\n");
+        assertEquals(3, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli",
+                revisor(PIOR_EM.replace("ARQ", "A.java"))));
+        assertEquals(antes, Files.readString(repo.resolve("A.java")));
+        JsonNode h = ultimaCorrecao();
+        assertEquals("desfeito", h.path("resultado").asText());
+        assertTrue(h.path("motivo").asText().contains("A.java") && h.path("motivo").asText().contains("sql"),
+                h.toString());
+    }
+
+    @Test
+    void revisaoIgualMantem() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("A.java"), "class A { }\n");
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", mesmo()));
+        assertEquals("class A { }\n", Files.readString(repo.resolve("A.java")));
+        assertEquals(1, revisoes.size());
+    }
+
+    @Test
+    void achadoNovoForaDoLoteNaoDesfaz() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("A.java"), "class A { }\n");
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli",
+                revisor(PIOR_EM.replace("ARQ", "Z.java"))));
+        assertEquals("class A { }\n", Files.readString(repo.resolve("A.java")));
+    }
+
     /** Um agente que muda o A.java de um jeito diferente a cada chamada. */
     Consumer<Path> mudaA() {
         return dir -> {
@@ -397,7 +443,7 @@ class CorrecaoTest {
         String tarefa = f.chamados.get(0).get(f.chamados.get(0).size() - 1);
         assertTrue(tarefa.contains("A.java:2 — NeedBraces — falta chave"), tarefa);
         assertTrue(tarefa.contains("Lote 1 de 1") && tarefa.contains("contratos"), tarefa);
-        assertEquals(1, revisoes.size(), "uma revisão no fim");
+        assertEquals(1, revisoes.size(), "uma revisão depois do lote, que é a final");
         assertTrue(saida.stream().anyMatch(l -> l.startsWith("lote 1 de 1")), saida.toString());
     }
 
