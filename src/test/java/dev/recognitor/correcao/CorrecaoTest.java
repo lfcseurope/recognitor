@@ -239,6 +239,27 @@ class CorrecaoTest {
         assertFalse(Agente.CLAUDE.comando("t", IA).contains("--dangerously-skip-permissions"));
     }
 
+    @Test
+    void codexCorrigeSoComAsFerramentasDeEditar() {
+        for (Agente a : List.of(Agente.CODEX, Agente.LOCAL)) {
+            List<String> c = a.comando("tarefa", IA);
+            for (String desligado : List.of("features.apps=false", "features.plugins=false",
+                    "features.multi_agent=false", "features.goals=false", "features.image_generation=false",
+                    "features.browser_use=false", "features.in_app_browser=false", "web_search=\"disabled\"")) {
+                assertTrue(c.contains(desligado), a + " sem " + desligado + ": " + c);
+            }
+        }
+    }
+
+    @Test
+    void claudeCorrigeSemConectoresComAsFerramentasDeEditar() {
+        List<String> c = Agente.CLAUDE.comando("tarefa", IA);
+        assertTrue(c.contains("--strict-mcp-config"), c.toString());
+        assertEquals("Read,Edit,Write,Bash,Glob,Grep", c.get(c.indexOf("--tools") + 1));
+        assertTrue(c.contains("--disable-slash-commands"), c.toString());
+        assertEquals("tarefa", c.get(c.size() - 1));
+    }
+
     // ---- com os antigos ----
 
     final List<String> saida = new ArrayList<>();
