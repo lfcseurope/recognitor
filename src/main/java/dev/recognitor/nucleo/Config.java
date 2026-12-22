@@ -127,7 +127,10 @@ public final class Config {
         testes = String.valueOf(valor).strip();
     }
 
-    /** O comando que roda os testes do projeto, definido pelo dono; o agente de correção só pode rodar este. */
+    /**
+     * O comando que roda os testes do projeto, definido pelo dono; o agente de correção só pode rodar este. Roda sem
+     * shell (separado por espaços), e o programa precisa estar entre os permitidos do Recognitor (mvn, java, git...).
+     */
     public Optional<String> testes() {
         return Optional.ofNullable(testes);
     }
