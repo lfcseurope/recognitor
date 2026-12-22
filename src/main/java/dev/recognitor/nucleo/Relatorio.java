@@ -148,16 +148,19 @@ public final class Relatorio {
             execucoes.addObject().put("utilitario", e.u().id()).put("estado", e.estado().name())
                     .put("motivo", e.motivo()).put("segundos", e.duracao().toSeconds()).put("versao", e.versao());
         }
-        achados(raiz.putArray("novos"), ordenados(s.novos()), excecoes);
-        achados(raiz.putArray("antigos"), ordenados(s.antigos()), excecoes);
+        achados(raiz.putArray("novos"), ordenados(s.novos()), excecoes, fp);
+        achados(raiz.putArray("antigos"), ordenados(s.antigos()), excecoes, fp);
         ObjectNode antigos = raiz.putObject("antigos_por_utilitario");
         antigosPorUtilitario(s.antigos()).forEach(antigos::put);
-        achados(raiz.putArray("falsos_positivos_aceitos"), fp, List.of());
+        achados(raiz.putArray("falsos_positivos_aceitos"), fp, List.of(), List.of());
         return raiz;
     }
 
-    /** Escreve os achados; os que o dono aceitou como exceção levam "excecao_aceita", para ninguém corrigi-los. */
-    private static void achados(ArrayNode lista, List<Achado> achados, List<Achado> excecoes) {
+    /**
+     * Escreve os achados; os que o dono aceitou levam "excecao_aceita" ou "falso_positivo_aceito", para ninguém
+     * corrigi-los.
+     */
+    private static void achados(ArrayNode lista, List<Achado> achados, List<Achado> excecoes, List<Achado> fp) {
         for (Achado a : achados) {
             ObjectNode o = lista.addObject();
             o.put("utilitario", a.utilitario().id()).put("regra", a.regra()).put("severidade", a.severidade())
@@ -168,6 +171,9 @@ public final class Relatorio {
             }
             if (excecoes.contains(a)) {
                 o.put("excecao_aceita", true);
+            }
+            if (fp.contains(a)) {
+                o.put("falso_positivo_aceito", true);
             }
         }
     }

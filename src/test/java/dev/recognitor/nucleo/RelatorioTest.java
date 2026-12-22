@@ -100,6 +100,26 @@ class RelatorioTest {
     }
 
     @Test
+    void jsonMarcaOsFalsosPositivosAceitos() throws Exception {
+        Achado s = segredo();
+        Relatorio.escrever(pasta, CAB, new Veredito(Veredito.Estado.APROVADO, List.of()), EX,
+                new LinhaDeBase.Separacao(List.of(s, pmd()), List.of()), List.of(s), List.of());
+        JsonNode novos = new ObjectMapper().readTree(pasta.resolve("relatorio.json").toFile()).path("novos");
+        for (JsonNode a : novos) {
+            boolean ehSegredo = "segredo".equals(a.path("categoria").asText());
+            assertEquals(ehSegredo, a.path("falso_positivo_aceito").asBoolean(false), a.toString());
+        }
+    }
+
+    @Test
+    void jsonMarcaAsExcecoesAceitasEntreOsAntigos() throws Exception {
+        Relatorio.escrever(pasta, CAB, new Veredito(Veredito.Estado.APROVADO, List.of()), EX,
+                new LinhaDeBase.Separacao(List.of(), List.of(semgrep())), List.of(), List.of(semgrep()));
+        JsonNode antigos = new ObjectMapper().readTree(pasta.resolve("relatorio.json").toFile()).path("antigos");
+        assertTrue(antigos.get(0).path("excecao_aceita").asBoolean(false), antigos.toString());
+    }
+
+    @Test
     void relatorioMostraGravidadeQueReprova() throws Exception {
         escrever(List.of(semgrep()), List.of(), new Veredito(Veredito.Estado.REPROVADO, List.of("m")));
         assertTrue(Files.readString(pasta.resolve("relatorio.md")).contains("- Reprova a partir de: baixa"));
