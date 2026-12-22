@@ -8,8 +8,10 @@ import dev.recognitor.correcao.Agente;
 import dev.recognitor.correcao.Correcao;
 import dev.recognitor.correcao.IaLocal;
 import dev.recognitor.correcao.PassadaMecanica;
+import dev.recognitor.corretor.Chaves;
 import dev.recognitor.corretor.Proposta;
 import dev.recognitor.corretor.Propostas;
+import dev.recognitor.corretor.Provedor;
 import dev.recognitor.lancador.Aprovacoes;
 import dev.recognitor.lancador.Conferir;
 import dev.recognitor.lancador.Git;
@@ -58,7 +60,7 @@ public final class Recognitor {
             """
             uso:
               recognitor <caminho> [--commit <ref>] [--solicitante <quem>] [--respeitar-supressoes]
-              recognitor corrigir <caminho> [--agente local|claude|codex|agy] [--relatorio <pasta>] [--incluir-antigos]
+              recognitor corrigir <caminho> [--agente local|openai|gemini|anthropic|claude|codex|agy] [--relatorio <pasta>] [--incluir-antigos]
               recognitor propostas <caminho> [--aprovar N | --recusar N]                arquivos novos das correções
               recognitor linha-de-base <caminho> --encolher                              tira da dívida o que já foi corrigido
               recognitor publicar <caminho> --mensagem <texto> [--modo commit|push|pr]
@@ -166,8 +168,8 @@ public final class Recognitor {
 
     private static int corrigir(String[] args) throws IOException {
         if (args.length < 1) {
-            throw new IllegalArgumentException("use: recognitor corrigir <caminho> [--agente local|claude|codex|agy]"
-                    + " [--relatorio <pasta>]");
+            throw new IllegalArgumentException("use: recognitor corrigir <caminho>"
+                    + " [--agente local|openai|gemini|anthropic|claude|codex|agy] [--relatorio <pasta>]");
         }
         Path projeto = Path.of(args[0]);
         List<String> lista = new ArrayList<>(Arrays.asList(args));
@@ -176,9 +178,25 @@ public final class Recognitor {
         Agente agente = Agente.de(o.getOrDefault("--agente", "local"));
         Path relatorio = o.containsKey("--relatorio") ? Path.of(o.get("--relatorio"))
                 : Correcao.ultimoRelatorio(Lancador.pastaDeDados(), projeto);
+        if (agente.proprio() && agente != Agente.LOCAL) {
+            Provedor.de(agente.id(), Chaves.padrao(), System.getenv(), null);
+        }
         IaLocal ia = agente == Agente.LOCAL ? IaLocal.padrao() : null;
         Correcao correcao = new Correcao(new ProcessoExecutor(), Lancador.pastaDeDados(), ia);
         String origem = o.getOrDefault("--origem", "cli");
+        try {
+            return corrigirCom(correcao, projeto, agente, relatorio, origem, antigos);
+        } finally {
+            int pendentes = new Propostas(relatorio).pendentes().size();
+            if (pendentes > 0) {
+                System.out.println(pendentes + " arquivos novos esperando a sua aprovação: recognitor propostas "
+                        + projeto);
+            }
+        }
+    }
+
+    private static int corrigirCom(Correcao correcao, Path projeto, Agente agente, Path relatorio, String origem,
+            boolean antigos) throws IOException {
         if (antigos) {
             int codigo = correcao.executarComAntigos(projeto, agente, relatorio, origem,
                     Correcao.revisorPadrao(Lancador.pastaDeDados(), new Lancador.Opcoes("dono", false, null, false)),

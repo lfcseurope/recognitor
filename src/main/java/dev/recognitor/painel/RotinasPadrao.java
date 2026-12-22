@@ -7,6 +7,10 @@ import dev.recognitor.correcao.Agente;
 import dev.recognitor.correcao.Correcao;
 import dev.recognitor.correcao.IaLocal;
 import dev.recognitor.correcao.PassadaMecanica;
+import dev.recognitor.corretor.Chaves;
+import dev.recognitor.corretor.Proposta;
+import dev.recognitor.corretor.Propostas;
+import dev.recognitor.corretor.Provedor;
 import dev.recognitor.lancador.Historico;
 import dev.recognitor.lancador.Lancador;
 import dev.recognitor.lancador.Situacao;
@@ -18,6 +22,9 @@ import java.util.List;
 
 /** As rotinas de verdade: o lançador, a correção e a publicação, sobre um projeto. */
 public final class RotinasPadrao implements Rotinas {
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON_PROPOSTAS =
+            new com.fasterxml.jackson.databind.ObjectMapper();
 
     private static final String ORIGEM = "painel";
 
@@ -32,7 +39,15 @@ public final class RotinasPadrao implements Rotinas {
         this.ex = ex;
         this.projeto = projeto.toAbsolutePath().normalize();
         this.dados = dados;
-        this.agentes = Agente.instalados(ex, this.projeto).stream().map(Agente::id).toList();
+        List<String> todos = new ArrayList<>();
+        Chaves chaves = Chaves.padrao();
+        for (Agente a : Agente.values()) {
+            if (a.proprio() && Provedor.disponivel(a.id(), chaves)) {
+                todos.add(a.id());
+            }
+        }
+        Agente.instalados(ex, this.projeto).forEach(a -> todos.add(a.id()));
+        this.agentes = List.copyOf(todos);
         this.podeRemoto = new Publicacao(ex, dados).podePublicarRemoto(this.projeto);
     }
 
@@ -108,5 +123,35 @@ public final class RotinasPadrao implements Rotinas {
 
     private Historico historicoDoProjeto() {
         return new Historico(dados, Lancador.nomeDoProjeto(projeto));
+    }
+
+    @Override
+    public List<JsonNode> propostas() throws IOException {
+        List<JsonNode> out = new ArrayList<>();
+        for (Proposta p : propostasDoUltimo().pendentes()) {
+            out.add(JSON_PROPOSTAS.createObjectNode().put("numero", p.numero()).put("caminho", p.caminho())
+                    .put("motivo", p.motivo()).put("agente", p.agente()).put("lote", p.lote())
+                    .put("tamanho", p.conteudo().length()));
+        }
+        return out;
+    }
+
+    @Override
+    public String decidirProposta(int numero, boolean aprovar) throws IOException {
+        Propostas propostas = propostasDoUltimo();
+        Proposta feita = aprovar ? propostas.aprovar(numero, projeto, ex) : propostas.recusar(numero);
+        new Historico(dados, Lancador.nomeDoProjeto(projeto)).registrar("proposta", ORIGEM, JSON_PROPOSTAS
+                .createObjectNode().put("numero", numero).put("caminho", feita.caminho())
+                .put("decisao", feita.estado()));
+        return "proposta " + numero + " " + feita.estado() + ": " + feita.caminho()
+                + (aprovar ? " (criado e preparado; revise de novo)" : "");
+    }
+
+    private Propostas propostasDoUltimo() {
+        try {
+            return new Propostas(Correcao.ultimoRelatorio(dados, projeto));
+        } catch (IllegalArgumentException e) {
+            return new Propostas(dados.resolve("sem-relatorio"));
+        }
     }
 }
