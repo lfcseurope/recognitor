@@ -5,20 +5,36 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.recognitor.comum.Executor;
 import dev.recognitor.comum.Saida;
+import dev.recognitor.corretor.Chaves;
+import dev.recognitor.corretor.ClienteChat;
+import dev.recognitor.corretor.Corretor;
+import dev.recognitor.corretor.Ferramentas;
+import dev.recognitor.corretor.Modelo;
+import dev.recognitor.corretor.Propostas;
+import dev.recognitor.corretor.Provedor;
+import dev.recognitor.corretor.Supressoes;
 import dev.recognitor.lancador.Historico;
 import dev.recognitor.lancador.Lancador;
+import dev.recognitor.nucleo.Config;
 import dev.recognitor.nucleo.Leitores;
 import dev.recognitor.nucleo.LinhaDeBase;
 import java.io.IOException;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
 
 /** Entrega o relatório ao agente escolhido e confere as travas depois. */
 public final class Correcao {
@@ -42,13 +58,26 @@ public final class Correcao {
 
     private final Executor ex;
     private final Path dados;
-    private final IaLocal ia;
+    private final Function<Agente, Modelo> modelos;
 
-    /** Cria a correção. */
+    /** Cria a correção; o agente próprio fala com o provedor do agente escolhido (chaves do dono). */
     public Correcao(Executor ex, Path dados, IaLocal ia) {
+        this(ex, dados, ia, a -> new ClienteChat(Provedor.de(a.id(), Chaves.padrao(), System.getenv(),
+                ia != null || a != Agente.LOCAL ? ia : IaLocal.padrao()), HttpClient.newHttpClient()));
+    }
+
+    /**
+     * Cria a correção com quem responde ao agente próprio.
+     *
+     * @param ex quem roda git e os CLIs
+     * @param dados a pasta de dados do Recognitor
+     * @param ia a IA local (não usada aqui; fica para a fábrica padrão)
+     * @param modelos o modelo de cada agente próprio
+     */
+    public Correcao(Executor ex, Path dados, IaLocal ia, Function<Agente, Modelo> modelos) {
         this.ex = ex;
         this.dados = dados;
-        this.ia = ia;
+        this.modelos = modelos;
     }
 
     /** O revisor de verdade: revisa o conteúdo preparado com o lançador e devolve a pasta do relatório novo. */
@@ -186,7 +215,9 @@ public final class Correcao {
                     .put("relatorio", pastaRelatorio.toString()).put("resultado", "nada_a_corrigir"));
             return NADA_A_CORRIGIR;
         }
-        return rodarLote(p, agente, tarefa(rel), pastaRelatorio, origem, h, "");
+        Set<String> arquivos = new HashSet<>();
+        achadosParaCorrigir(rel).forEach(x -> arquivos.add(x.path("arquivo").asText()));
+        return rodarLote(p, agente, tarefa(rel), pastaRelatorio, origem, h, new Alvo("", arquivos, 1));
     }
 
     /**
@@ -233,7 +264,7 @@ public final class Correcao {
             String cabecalho = "Lote " + (i + 1) + " de " + lotes.size() + " (" + lote.achados().size()
                     + " achados em " + lote.arquivos().size() + " arquivos)";
             int codigo = rodarLote(p, agente, tarefa(rel, lote.achados(), cabecalho), pasta, origem, h,
-                    "-lote-" + (i + 1));
+                    new Alvo("-lote-" + (i + 1), Set.copyOf(lote.arquivos()), i + 1));
             saida.println(nome + ": " + lote.achados().size() + " achados em " + lote.arquivos().size()
                     + " arquivos — " + switch (codigo) {
                         case 0 -> "corrigido";
@@ -288,20 +319,38 @@ public final class Correcao {
         return revisor.revisar(p);
     }
 
-    /** Roda o agente com uma tarefa, confere as travas e prepara o que ele mudou. Códigos como {@link #executar}. */
+    /**
+     * O que um lote pode mudar.
+     *
+     * @param sufixo o sufixo do log ("" sem lotes)
+     * @param arquivos os arquivos do lote, os únicos que podem mudar
+     * @param numero o número do lote (1 sem lotes)
+     */
+    record Alvo(String sufixo, Set<String> arquivos, int numero) {
+
+        /** Cria o alvo com cópia dos arquivos. */
+        Alvo {
+            arquivos = Set.copyOf(arquivos);
+        }
+    }
+
+    /**
+     * Roda o agente (o próprio ou um CLI), confere as travas e prepara o que ele mudou. Depois de qualquer agente:
+     * arquivo mudado fora do lote volta ao que era, supressão nova desfaz o lote, arquivo criado vira proposta.
+     * Códigos como {@link #executar}.
+     */
     private int rodarLote(Path p, Agente agente, String tarefa, Path pastaRelatorio, String origem, Historico h,
-            String sufixo) throws IOException {
+            Alvo alvo) throws IOException {
         final String headAntes = git(p, "rev-parse", "HEAD");
-        final String diffAntes = Leitores.sha256(git(p, "diff", "HEAD", "--binary"));
         final List<String> protegidosAntes = impressoes(p);
         final Set<String> novosAntes = new HashSet<>(linhas(git(p, "ls-files", "--others", "--exclude-standard")));
-        Path log = pastaRelatorio.resolve("correcao-" + agente.id() + sufixo + ".log");
-        Instant inicio = Instant.now();
-        Executor.Resultado r = ex.rodar(agente.comando(tarefa, agente == Agente.LOCAL ? ia : null), p, PRAZO,
-                log);
-        ObjectNode campos = JSON.createObjectNode().put("agente", agente.id()).put("inicio", inicio.toString())
-                .put("fim", Instant.now().toString()).put("relatorio", pastaRelatorio.toString())
-                .put("log", log.toString());
+        final Map<String, Optional<byte[]>> antes = retrato(p);
+        Path log = pastaRelatorio.resolve("correcao-" + agente.id() + alvo.sufixo() + ".log");
+        ObjectNode campos = JSON.createObjectNode().put("agente", agente.id()).put("inicio", Instant.now().toString())
+                .put("relatorio", pastaRelatorio.toString()).put("log", log.toString());
+        final String falha = agente.proprio() ? rodarProprio(p, agente, tarefa, pastaRelatorio, alvo, log, campos)
+                : rodarCli(p, agente, tarefa, log);
+        campos.put("fim", Instant.now().toString());
         String recusa = null;
         if (!headAntes.equals(git(p, "rev-parse", "HEAD"))) {
             recusa = "o agente fez commit (proibido)";
@@ -312,20 +361,138 @@ public final class Correcao {
             h.registrar("correcao", origem, campos.put("resultado", "recusada").put("motivo", recusa));
             return 1;
         }
-        if (r.estourou() || r.codigo() != 0) {
-            h.registrar("correcao", origem, campos.put("resultado", "falhou").put("motivo", r.estourou()
-                    ? "passou de 60 minutos" : "saiu com código " + r.codigo() + ": " + r.stderrFim().strip()));
+        int propostas = proporCriados(p, criados(p, novosAntes), pastaRelatorio, agente, alvo.numero());
+        campos.put("propostas", propostas);
+        List<String> mudados = mudados(p, antes);
+        List<String> fora = mudados.stream().filter(f -> !alvo.arquivos().contains(f)).toList();
+        List<String> dentro = mudados.stream().filter(alvo.arquivos()::contains).toList();
+        if (!fora.isEmpty()) {
+            restaurar(p, fora, antes);
+            fora.forEach(campos.putArray("fora_do_lote")::add);
+        }
+        List<String> supressoes = new ArrayList<>();
+        for (String f : dentro) {
+            supressoes.addAll(Supressoes.novas(texto(antes.containsKey(f) ? antes.get(f) : doHead(p, f)),
+                    texto(ler(p.resolve(f)))));
+        }
+        if (!supressoes.isEmpty()) {
+            restaurar(p, dentro, antes);
+            h.registrar("correcao", origem, campos.put("resultado", "recusada").put("motivo",
+                    "o agente calou utilitário com supressão (" + String.join(", ", supressoes)
+                            + "): o lote foi desfeito"));
+            return 1;
+        }
+        if (falha != null && (!agente.proprio() || dentro.isEmpty())) {
+            h.registrar("correcao", origem, campos.put("resultado", "falhou").put("motivo", falha));
             return 3;
         }
-        List<String> criados = criados(p, novosAntes);
-        if (criados.isEmpty() && diffAntes.equals(Leitores.sha256(git(p, "diff", "HEAD", "--binary")))) {
-            h.registrar("correcao", origem, campos.put("resultado", "sem_mudancas")
-                    .put("motivo", "o agente não mudou nada (veja o log)"));
+        if (dentro.isEmpty()) {
+            h.registrar("correcao", origem, campos.put("resultado", propostas > 0 ? "so_propostas" : "sem_mudancas")
+                    .put("motivo", propostas > 0 ? "o agente só propôs arquivos novos: aprove ou recuse"
+                            : "o agente não mudou nada (veja o log)"));
             return 3;
         }
-        preparar(p, criados);
+        preparar(p, List.of());
+        if (falha != null) {
+            h.registrar("correcao", origem, campos.put("resultado", "parcial").put("motivo", falha));
+            return 3;
+        }
         h.registrar("correcao", origem, campos.put("resultado", "ok"));
         return 0;
+    }
+
+    /** Roda o agente próprio; devolve o motivo da falha, ou null se ele terminou o lote. */
+    private String rodarProprio(Path p, Agente agente, String tarefa, Path pastaRelatorio, Alvo alvo, Path log,
+            ObjectNode campos) {
+        try {
+            Ferramentas f = new Ferramentas(p, alvo.arquivos(), Config.ler(p), ex, new Propostas(pastaRelatorio),
+                    agente.id(), alvo.numero());
+            Corretor.Resultado r = Corretor.padrao().corrigir(tarefa, modelos.apply(agente), f, log);
+            campos.put("passos", r.passos()).put("tokens_entrada", r.tokensEntrada())
+                    .put("tokens_saida", r.tokensSaida()).put("resumo", r.resumo());
+            return r.terminou() ? null : r.motivo();
+        } catch (IOException | IllegalStateException | IllegalArgumentException e) {
+            return e.getMessage();
+        }
+    }
+
+    /** Roda o CLI; devolve o motivo da falha, ou null. */
+    private String rodarCli(Path p, Agente agente, String tarefa, Path log) throws IOException {
+        Executor.Resultado r = ex.rodar(agente.comando(tarefa), p, PRAZO, log);
+        if (r.estourou()) {
+            return "passou de 60 minutos";
+        }
+        return r.codigo() == 0 ? null : "saiu com código " + r.codigo() + ": " + r.stderrFim().strip();
+    }
+
+    /** Os arquivos criados pelo agente saem da árvore e viram propostas para o dono aprovar. */
+    private static int proporCriados(Path p, List<String> criados, Path pastaRelatorio, Agente agente, int lote)
+            throws IOException {
+        Propostas propostas = new Propostas(pastaRelatorio);
+        for (String f : criados) {
+            Path arq = p.resolve(f);
+            propostas.salvar(f, texto(ler(arq)), "criado pelo agente " + agente.id() + " durante a correção",
+                    agente.id(), lote);
+            Files.deleteIfExists(arq);
+        }
+        return criados.size();
+    }
+
+    /** O conteúdo atual dos arquivos que já diferem do HEAD (de lotes anteriores ou do dono). */
+    private Map<String, Optional<byte[]>> retrato(Path p) throws IOException {
+        Map<String, Optional<byte[]>> r = new HashMap<>();
+        for (String f : linhas(git(p, "diff", "--name-only", "HEAD"))) {
+            r.put(f, ler(p.resolve(f)));
+        }
+        return r;
+    }
+
+    /** Os arquivos rastreados cujo conteúdo mudou desde o retrato. */
+    private List<String> mudados(Path p, Map<String, Optional<byte[]>> antes) throws IOException {
+        Set<String> candidatos = new TreeSet<>(antes.keySet());
+        candidatos.addAll(linhas(git(p, "diff", "--name-only", "HEAD")));
+        List<String> out = new ArrayList<>();
+        for (String f : candidatos) {
+            Optional<byte[]> era = antes.containsKey(f) ? antes.get(f) : doHead(p, f);
+            Optional<byte[]> agora = ler(p.resolve(f));
+            if (era.isPresent() != agora.isPresent() || era.isPresent() && !Arrays.equals(era.get(), agora.get())) {
+                out.add(f);
+            }
+        }
+        return out;
+    }
+
+    /** Devolve os arquivos ao conteúdo do retrato (ou do HEAD, se não estavam nele). */
+    private void restaurar(Path p, List<String> arquivos, Map<String, Optional<byte[]>> antes) throws IOException {
+        for (String f : arquivos) {
+            Optional<byte[]> era = antes.containsKey(f) ? antes.get(f) : doHead(p, f);
+            Path arq = p.resolve(f);
+            if (era.isPresent()) {
+                Files.write(arq, era.get());
+            } else {
+                Files.deleteIfExists(arq);
+            }
+        }
+    }
+
+    /** O conteúdo do arquivo no HEAD, vazio se ele não existe lá. */
+    private Optional<byte[]> doHead(Path p, String arquivo) throws IOException {
+        Path out = Files.createTempFile("recognitor-head", ".bin");
+        try {
+            Executor.Resultado r = ex.rodar(List.of("git", "-C", p.toString(), "show", "HEAD:" + arquivo), p,
+                    Duration.ofMinutes(1), out);
+            return r.codigo() == 0 ? Optional.of(Files.readAllBytes(out)) : Optional.empty();
+        } finally {
+            Files.deleteIfExists(out);
+        }
+    }
+
+    private static Optional<byte[]> ler(Path arq) throws IOException {
+        return Files.isRegularFile(arq) ? Optional.of(Files.readAllBytes(arq)) : Optional.empty();
+    }
+
+    private static String texto(Optional<byte[]> b) {
+        return b.map(x -> new String(x, StandardCharsets.UTF_8)).orElse("");
     }
 
     /** Os arquivos novos que o agente criou. */

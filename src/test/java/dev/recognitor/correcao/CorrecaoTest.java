@@ -6,15 +6,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.recognitor.comum.Executor;
 import dev.recognitor.comum.ProcessoExecutor;
+import dev.recognitor.corretor.Modelo;
+import dev.recognitor.corretor.Proposta;
+import dev.recognitor.corretor.Propostas;
 import dev.recognitor.lancador.Historico;
 import dev.recognitor.lancador.Lancador;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
@@ -213,7 +219,92 @@ class CorrecaoTest {
         Path saida = Files.createTempFile(tmp, "st", ".txt");
         real.rodar(List.of("git", "status", "--porcelain"), repo, Duration.ofSeconds(10), saida);
         String st = Files.readString(saida);
-        assertTrue(st.contains("M  A.java") && st.contains("A  B.java"), st);
+        assertTrue(st.contains("M  A.java"), st);
+        assertFalse(st.contains("B.java"), "arquivo novo não entra calado: vira proposta\n" + st);
+        assertEquals("B.java", new Propostas(relatorio).pendentes().get(0).caminho());
+        assertEquals(1, c.path("propostas").asInt());
+    }
+
+    /** Um modelo roteirizado: cada par (ferramenta, argumentos) é uma resposta. */
+    static Modelo roteiro(String... pares) {
+        Deque<Modelo.Resposta> r = new ArrayDeque<>();
+        for (int i = 0; i < pares.length; i += 2) {
+            ObjectNode m = JSON.createObjectNode().put("role", "assistant");
+            m.putArray("tool_calls").addObject().put("id", "c" + i).put("type", "function").putObject("function")
+                    .put("name", pares[i]).put("arguments", pares[i + 1]);
+            r.add(new Modelo.Resposta(m, List.of(new Modelo.Chamada("c" + i, pares[i], pares[i + 1])), 1000, 50));
+        }
+        return (mensagens, ferramentas) -> r.poll();
+    }
+
+    @Test
+    void agenteProprioCorrigeComModeloFalso() throws IOException {
+        Modelo m = roteiro("trocar", "{\"arquivo\":\"A.java\",\"antigo\":\"catch (Exception e) { }\","
+                + "\"novo\":\"catch (Exception e) { throw new IllegalStateException(e); }\"}",
+                "terminar", "{\"resumo\":\"corrigi o catch\"}");
+        AgenteFalso f = new AgenteFalso();
+        Correcao c = new Correcao(f, tmp.resolve("dados"), IA, a -> m);
+        assertEquals(0, c.executar(repo, Agente.LOCAL, relatorio, "cli"));
+        assertTrue(f.chamados.isEmpty(), "nenhum CLI é chamado");
+        assertTrue(Files.readString(repo.resolve("A.java")).contains("IllegalStateException"));
+        JsonNode h = ultimaCorrecao();
+        assertEquals("ok", h.path("resultado").asText());
+        assertEquals(2000, h.path("tokens_entrada").asLong());
+        assertEquals(2, h.path("passos").asInt());
+        assertTrue(h.path("resumo").asText().contains("corrigi o catch"), h.toString());
+    }
+
+    @Test
+    void cliForaDoLoteVolta() throws IOException {
+        Files.writeString(repo.resolve("C.java"), "class C {}\n");
+        git("add", "C.java");
+        git("commit", "-q", "-m", "c");
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> {
+            escrever(dir.resolve("A.java"), "class A { }\n");
+            escrever(dir.resolve("C.java"), "class C { int mexido; }\n");
+        };
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli"));
+        assertEquals("class C {}\n", Files.readString(repo.resolve("C.java")));
+        assertEquals("class A { }\n", Files.readString(repo.resolve("A.java")));
+        assertEquals("C.java", ultimaCorrecao().path("fora_do_lote").get(0).asText());
+    }
+
+    @Test
+    void supressaoNovaDesfazLote() throws IOException {
+        String antes = Files.readString(repo.resolve("A.java"));
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("A.java"), "class A { void f() { } } // NOPMD\n");
+        assertEquals(1, correcao(f).executar(repo, Agente.CLAUDE, relatorio, "cli"));
+        assertEquals(antes, Files.readString(repo.resolve("A.java")));
+        JsonNode h = ultimaCorrecao();
+        assertEquals("recusada", h.path("resultado").asText());
+        assertTrue(h.path("motivo").asText().contains("NOPMD"), h.toString());
+    }
+
+    @Test
+    void arquivoCriadoPorCliViraProposta() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> {
+            escrever(dir.resolve("A.java"), "class A { }\n");
+            escrever(dir.resolve("Novo.java"), "class Novo {}\n");
+        };
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli"));
+        assertFalse(Files.exists(repo.resolve("Novo.java")));
+        Proposta p = new Propostas(relatorio).pendentes().get(0);
+        assertEquals("Novo.java", p.caminho());
+        assertEquals("class Novo {}\n", p.conteudo());
+        assertEquals("codex", p.agente());
+    }
+
+    @Test
+    void separaAgentesPropriosDosCli() {
+        for (Agente a : List.of(Agente.LOCAL, Agente.OPENAI, Agente.GEMINI, Agente.ANTHROPIC)) {
+            assertTrue(a.proprio(), a.toString());
+        }
+        for (Agente a : List.of(Agente.CLAUDE, Agente.CODEX, Agente.AGY)) {
+            assertFalse(a.proprio(), a.toString());
+        }
     }
 
     @Test
@@ -225,24 +316,14 @@ class CorrecaoTest {
     }
 
     @Test
-    void comandoLocalApontaInferssd() {
-        List<String> c = Agente.LOCAL.comando("tarefa", IA);
-        assertEquals("codex", c.get(0));
-        assertTrue(c.contains("model_providers.inferssd.base_url=\"http://127.0.0.1:9/v1\""), c.toString());
-        assertTrue(c.contains("approval_policy=\"never\""));
-        assertTrue(c.contains("model_providers.inferssd.stream_idle_timeout_ms=3600000"),
-                "a IA local demora mais de 5 minutos para ler o prompt; o Codex não pode desistir antes");
-        assertTrue(c.contains("features.apps=false"),
-                "os apps da conta do ChatGPT mandam ~200 mil tokens de ferramentas e derrubam o InferSSD");
-        assertEquals("modelo-local", c.get(c.indexOf("-m") + 1));
-        assertEquals("tarefa", c.get(c.size() - 1));
-        assertFalse(Agente.CLAUDE.comando("t", IA).contains("--dangerously-skip-permissions"));
+    void claudeNuncaPulaPermissoes() {
+        assertFalse(Agente.CLAUDE.comando("t").contains("--dangerously-skip-permissions"));
     }
 
     @Test
     void codexCorrigeSoComAsFerramentasDeEditar() {
-        for (Agente a : List.of(Agente.CODEX, Agente.LOCAL)) {
-            List<String> c = a.comando("tarefa", IA);
+        for (Agente a : List.of(Agente.CODEX)) {
+            List<String> c = a.comando("tarefa");
             for (String desligado : List.of("features.apps=false", "features.plugins=false",
                     "features.multi_agent=false", "features.goals=false", "features.image_generation=false",
                     "features.browser_use=false", "features.in_app_browser=false", "web_search=\"disabled\"")) {
@@ -253,7 +334,7 @@ class CorrecaoTest {
 
     @Test
     void claudeCorrigeSemConectoresComAsFerramentasDeEditar() {
-        List<String> c = Agente.CLAUDE.comando("tarefa", IA);
+        List<String> c = Agente.CLAUDE.comando("tarefa");
         assertTrue(c.contains("--strict-mcp-config"), c.toString());
         assertEquals("Read,Edit,Write,Bash,Glob,Grep", c.get(c.indexOf("--tools") + 1));
         assertTrue(c.contains("--disable-slash-commands"), c.toString());
@@ -307,14 +388,14 @@ class CorrecaoTest {
 
     @Test
     void comAntigosMandaOsAntigosAoAgente() throws IOException {
-        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + achado("B.java", 2)
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + achado("A.java", 2)
                 + "]}");
         AgenteFalso f = new AgenteFalso();
         f.acao = mudaA();
         assertEquals(0, comAntigos(f, APROVADO));
         assertEquals(1, f.chamados.size());
         String tarefa = f.chamados.get(0).get(f.chamados.get(0).size() - 1);
-        assertTrue(tarefa.contains("B.java:2 — NeedBraces — falta chave"), tarefa);
+        assertTrue(tarefa.contains("A.java:2 — NeedBraces — falta chave"), tarefa);
         assertTrue(tarefa.contains("Lote 1 de 1") && tarefa.contains("contratos"), tarefa);
         assertEquals(1, revisoes.size(), "uma revisão no fim");
         assertTrue(saida.stream().anyMatch(l -> l.startsWith("lote 1 de 1")), saida.toString());
@@ -324,8 +405,12 @@ class CorrecaoTest {
     void loteFeitoNaoRodaDeNovo() throws IOException {
         relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + lista("A.java", 100)
                 + "," + lista("B.java", 100) + "]}");
+        Files.writeString(repo.resolve("B.java"), "class B {}\n");
+        git("add", "B.java");
+        git("commit", "-q", "-m", "b");
         AgenteFalso f = new AgenteFalso();
-        f.acao = mudaA();
+        f.acao = mudaA().andThen(dir -> escrever(dir.resolve("B.java"), "class B { int v" + contadorDeMudancas
+                + "; }\n"));
         assertEquals(0, comAntigos(f, APROVADO));
         assertEquals(2, f.chamados.size());
         assertEquals(Correcao.NADA_A_CORRIGIR, comAntigos(f, APROVADO));
