@@ -124,4 +124,25 @@ class PropostasTest {
         assertThrows(IllegalStateException.class, () -> p.aprovar(n, repo, ex));
         assertFalse(Files.exists(tmp.resolve("nao-existe.java")));
     }
+
+    @Test
+    void binarioGuardadoEmBase64VoltaIgual() throws IOException {
+        Propostas p = new Propostas(pasta);
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xff, 0, 1};
+        int n = p.salvarBytes("img/logo.png", png, "m", "codex", 1);
+        String json = Files.readString(pasta.resolve(Propostas.PASTA).resolve(n + ".json"));
+        assertTrue(json.contains("\"base64\" : true"), json);
+        assertEquals(png.length, p.pendentes().get(0).bytes().length);
+        p.aprovar(n, repo, ex);
+        assertTrue(java.util.Arrays.equals(png, Files.readAllBytes(repo.resolve("img/logo.png"))));
+    }
+
+    @Test
+    void textoContinuaTexto() throws IOException {
+        Propostas p = new Propostas(pasta);
+        int n = p.salvarBytes("src/B.java", "class B {}\n".getBytes(StandardCharsets.UTF_8), "m", "codex", 1);
+        assertEquals("class B {}\n", p.pendentes().get(0).conteudo());
+        String json = Files.readString(pasta.resolve(Propostas.PASTA).resolve(n + ".json"));
+        assertFalse(json.contains("\"base64\" : true"), json);
+    }
 }

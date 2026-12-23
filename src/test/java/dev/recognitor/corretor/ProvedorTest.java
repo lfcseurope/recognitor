@@ -93,4 +93,12 @@ class ProvedorTest {
         assertEquals("", p.chave());
         assertTrue(Provedor.disponivel("local", Chaves.ler(Map.of(), tmp.resolve("nao-existe"))));
     }
+
+    @Test
+    void localNaoLeAsChaves() {
+        Provedor p = Provedor.de("local", () -> {
+            throw new IllegalStateException("chaves com permissão errada");
+        }, Map.of(), IA);
+        assertEquals("modelo-local", p.modelo());
+    }
 }

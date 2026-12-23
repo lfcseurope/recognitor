@@ -198,16 +198,28 @@ recognitor painel <caminho>                                       # página loca
   600; recusado se outros puderem ler). Quem preenche é o dono; a chave nunca vai para log, histórico, relatório ou
   saída. Modelo e endereço: `RECOGNITOR_<PROVEDOR>_MODELO` e `RECOGNITOR_<PROVEDOR>_URL` (OpenAI e Gemini exigem o
   modelo; a Anthropic usa `claude-sonnet-5-5`). Sem chave, a CLI diz qual variável falta e o painel desliga a opção.
+  As chaves só são lidas quando o agente escolhido precisa delas: com o arquivo em permissão errada, a IA local segue
+  funcionando e o painel mostra os outros como "chaves com permissão errada".
   Limites por lote: 80 passos e 400 mil tokens (`RECOGNITOR_CORRETOR_TOKENS`).
 - **Testes do projeto:** a ferramenta `testar` só existe se o `recognitor.yml` tiver `testes: "<comando>"` (roda sem
   shell, e o programa precisa estar na lista de permitidos).
+- **O que o agente não lê:** só arquivos rastreados pelo git; nunca segredos (`.env*`, chaves e certificados como
+  `*.pem`, `*.key`, `*.p12`, `*.jks`, `id_rsa*`, `credentials*`, `.netrc`, `.npmrc`...), nem o que o `ignorar` exclui,
+  nem binários: primeiro pela extensão (imagens, áudio, vídeo, compactados, executáveis, bytecode, fontes, documentos
+  de escritório, bancos de dados, modelos; a lista está em `TiposDeArquivo`), depois pelo byte nulo nos primeiros
+  8 KB, que pega o binário disfarçado. Um link vale pelo destino: link para `.env` é recusado. O `trocar` usa o final
+  de linha que o arquivo já usa (CRLF ou LF).
 - **Travas, para qualquer agente:** arquivo mudado fora do lote volta ao que era (fica em `fora_do_lote` no
   histórico); comentário de supressão novo (`nosemgrep`, `NOPMD`, `@SuppressWarnings`, `eslint-disable`...) desfaz o
-  lote; depois do lote, uma revisão nova, e achado que reprova e não existia nos arquivos do lote desfaz o lote
+  lote (as anotações valem também com o nome completo, como `@java.lang.SuppressWarnings`); depois do lote, uma revisão nova, e achado que reprova e não existia nos arquivos do lote desfaz o lote
   (`desfeito`). O histórico registra passos e tokens de entrada e saída.
 - **Arquivos novos:** nenhuma correção cria arquivo calada. O agente próprio propõe (`propor_arquivo`); arquivo que um
-  CLI criar sai da árvore e vira proposta igual. `recognitor propostas <caminho>` lista, `--aprovar N` cria e prepara,
+  CLI criar sai da árvore e vira proposta igual, com as mesmas travas (caminho, segredo, ignorado, supressão, 200 KB);
+  o que não passa é descartado e fica em `propostas_recusadas` no histórico, e um binário é guardado em base64, sem
+  perder bytes. `recognitor propostas <caminho>` lista, `--aprovar N` cria e prepara,
   `--recusar N` descarta; o painel tem os mesmos botões, e a decisão vai para o histórico.
+- **Suas edições:** a correção prepara só o que o lote mudou. Edições suas ainda não preparadas ficam como estão, e a
+  CLI e o painel avisam no começo (a revisão lê só o que está preparado).
 - **Sem o que corrigir:** se a revisão não deixou achados, o agente nem é chamado (código 4, "nada a corrigir"). Se o
   agente terminar sem mudar nada, a correção não conta como feita: o histórico registra `sem_mudancas` (código 3).
 - **Incluir os antigos** (`--incluir-antigos`, ou a caixa "incluir achados antigos (dívida)" no painel): vão também

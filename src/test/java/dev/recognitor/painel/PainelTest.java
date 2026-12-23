@@ -77,6 +77,11 @@ class PainelTest {
         }
 
         @Override
+        public boolean chavesComErro() {
+            return true;
+        }
+
+        @Override
         public List<JsonNode> propostas() {
             return List.of(JSON.createObjectNode().put("numero", 1).put("caminho", "src/Novo.java")
                     .put("motivo", "o achado pede uma classe").put("agente", "local"));
@@ -84,6 +89,9 @@ class PainelTest {
 
         @Override
         public String decidirProposta(int numero, boolean aprovar) {
+            if (numero == 9) {
+                throw new IllegalStateException("proposta 9: src/X.java já existe");
+            }
             decisoes.add(numero + (aprovar ? " aprovada" : " recusada"));
             return "proposta " + numero + (aprovar ? " aprovada" : " recusada");
         }
@@ -249,5 +257,32 @@ class PainelTest {
         assertTrue(html.contains("id=\"antigos\" type=\"checkbox\">"), "antigos desmarcado");
         assertFalse(html.contains("id=\"reusar\""), "a imagem só muda com recognitor atualizar");
         assertFalse(html.contains("{{"), "sem marcador sobrando");
+    }
+
+    @Test
+    void propostaQueJaExisteResponde409ComMensagem() throws Exception {
+        HttpResponse<String> r = post("/proposta", "{\"numero\":9,\"aprovar\":true}", token, null);
+        assertEquals(409, r.statusCode());
+        assertTrue(r.body().contains("já existe"), r.body());
+    }
+
+    @Test
+    void painelAvisaChavesComPermissaoErrada() throws Exception {
+        JsonNode e = JSON.readTree(get("/estado?t=" + token).body());
+        assertTrue(e.path("chaves_com_erro").asBoolean(), e.toString());
+        assertTrue(get("/?t=" + token).body().contains("chaves com permissão errada"));
+    }
+
+    @Test
+    void agentesPropriosSemLerChavesQuebradas() {
+        RotinasPadrao.Disponiveis d = RotinasPadrao.proprios(() -> {
+            throw new IllegalStateException("chmod 600");
+        });
+        assertEquals(List.of("local"), d.ids());
+        assertTrue(d.chavesComErro());
+        RotinasPadrao.Disponiveis ok = RotinasPadrao.proprios(() -> dev.recognitor.corretor.Chaves.ler(
+                java.util.Map.of("RECOGNITOR_OPENAI_KEY", "k"), tmp.resolve("nao-existe")));
+        assertEquals(List.of("local", "openai"), ok.ids());
+        assertFalse(ok.chavesComErro());
     }
 }

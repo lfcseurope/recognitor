@@ -110,11 +110,16 @@ public final class ServidorPainel {
                 atender(x);
             } catch (IllegalArgumentException e) {
                 responder(x, 400, "text/plain", e.getMessage());
+            } catch (IllegalStateException e) {
+                responder(x, 409, "text/plain", e.getMessage());
             }
         }
     }
 
-    /** Atende o pedido; o erro de entrada vira 400 em quem chama, antes de fechar a conexão. */
+    /**
+     * Atende o pedido; o erro de entrada vira 400 e o conflito (como aprovar arquivo que já existe) vira 409, em
+     * quem chama, antes de fechar a conexão.
+     */
     private void atender(HttpExchange x) throws IOException {
         if (!hostValido(x)) {
             responder(x, 403, "text/plain", "host não permitido");
@@ -225,6 +230,7 @@ public final class ServidorPainel {
         var ag = e.putArray("agentes");
         rotinas.agentes().forEach(ag::add);
         e.put("pode_publicar_remoto", rotinas.podePublicarRemoto());
+        e.put("chaves_com_erro", rotinas.chavesComErro());
         e.putArray("propostas").addAll(rotinas.propostas());
         e.set("trabalho", trabalho.get());
         return e;

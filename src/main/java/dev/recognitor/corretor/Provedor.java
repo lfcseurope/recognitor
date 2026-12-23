@@ -3,6 +3,7 @@ package dev.recognitor.corretor;
 import dev.recognitor.correcao.IaLocal;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Onde o agente de correção pede as respostas: todos falam o chat da OpenAI (/v1/chat/completions).
@@ -35,9 +36,24 @@ public record Provedor(String id, String url, String modelo, String chave) {
      * @throws IllegalStateException se faltar a chave ou o modelo, com o nome da variável que falta
      */
     public static Provedor de(String id, Chaves chaves, Map<String, String> ambiente, IaLocal ia) {
+        return de(id, () -> chaves, ambiente, ia);
+    }
+
+    /**
+     * O provedor pelo nome, lendo as chaves só se ele precisar delas (a IA local não precisa).
+     *
+     * @param id local, openai, gemini ou anthropic
+     * @param leitor quem lê as chaves de API
+     * @param ambiente as variáveis de ambiente (para _URL e _MODELO)
+     * @param ia a IA local
+     * @return o provedor
+     * @throws IllegalStateException se faltar a chave ou o modelo, ou se as chaves não puderem ser lidas
+     */
+    public static Provedor de(String id, Supplier<Chaves> leitor, Map<String, String> ambiente, IaLocal ia) {
         if ("local".equals(id)) {
             return new Provedor(id, ia.url(), ia.modelo(), "");
         }
+        Chaves chaves = leitor.get();
         if (!URLS.containsKey(id)) {
             throw new IllegalArgumentException("provedor desconhecido: " + id);
         }

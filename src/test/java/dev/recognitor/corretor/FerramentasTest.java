@@ -98,7 +98,7 @@ class FerramentasTest {
     @Test
     void lerRecusaBinario() throws IOException {
         String r = ferramentas().executar("ler", args("arquivo", "bin.dat"));
-        assertTrue(r.startsWith("ERRO:") && r.contains("UTF-8"), r);
+        assertTrue(r.startsWith("ERRO:") && r.contains("binário"), r);
     }
 
     @Test
@@ -239,5 +239,74 @@ class FerramentasTest {
                 "@SuppressWarnings(\"x\") int x; // NOPMD"));
         assertTrue(Supressoes.contem("# noqa"));
         assertFalse(Supressoes.contem("int x;"));
+    }
+
+    void rastrear(String arquivo, byte[] conteudo) throws IOException {
+        Files.write(repo.resolve(arquivo), conteudo);
+        git("add", "--", arquivo);
+        git("commit", "-q", "-m", arquivo);
+    }
+
+    @Test
+    void lerRecusaLinkRastreadoParaEnv() throws IOException {
+        Files.createSymbolicLink(repo.resolve("config.txt"), repo.resolve(".env"));
+        git("add", "--", "config.txt");
+        git("commit", "-q", "-m", "link");
+        String r = ferramentas().executar("ler", args("arquivo", "config.txt"));
+        assertTrue(r.startsWith("ERRO:"), r);
+        assertFalse(r.contains("SENHA"), r);
+    }
+
+    @Test
+    void lerRecusaArquivosDeChave() throws IOException {
+        for (String nome : List.of("servidor.pem", "servidor.key", "id_rsa", "id_ed25519.pub", "credentials.json",
+                "loja.p12", "app.jks")) {
+            rastrear(nome, "SEGREDO\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String r = ferramentas().executar("ler", args("arquivo", nome));
+            assertTrue(r.startsWith("ERRO:"), nome + ": " + r);
+            assertFalse(r.contains("SEGREDO"), nome + ": " + r);
+        }
+    }
+
+    @Test
+    void lerRecusaExtensaoBinariaMesmoQueSejaUtf8() throws IOException {
+        rastrear("fixture.bin", new byte[] {'a', 'b', 'c', '\n'});
+        rastrear("Logo.PNG", new byte[] {'x', '\n'});
+        for (String nome : List.of("fixture.bin", "Logo.PNG")) {
+            String r = ferramentas().executar("ler", args("arquivo", nome));
+            assertTrue(r.startsWith("ERRO:") && r.contains("binário"), nome + ": " + r);
+        }
+    }
+
+    @Test
+    void lerRecusaByteNuloDisfarcado() throws IOException {
+        rastrear("dados.txt", new byte[] {'a', 0, 'b', 0, '\n'});
+        String r = ferramentas().executar("ler", args("arquivo", "dados.txt"));
+        assertTrue(r.startsWith("ERRO:") && r.contains("binário"), r);
+    }
+
+    @Test
+    void trocarUsaFinalDeLinhaDoArquivo() throws IOException {
+        Files.writeString(repo.resolve("A.java"), "class A {\r\n    int x;\r\n}\r\n");
+        String r = ferramentas().executar("trocar", args("arquivo", "A.java", "antigo", "class A {\r\n    int x;",
+                "novo", "class A {\n    private int x;\n    int y;"));
+        assertFalse(r.startsWith("ERRO:"), r);
+        assertEquals("class A {\r\n    private int x;\r\n    int y;\r\n}\r\n",
+                Files.readString(repo.resolve("A.java")));
+        Files.writeString(repo.resolve("A.java"), "class A {\n    int x;\n}\n");
+        r = ferramentas().executar("trocar", args("arquivo", "A.java", "antigo", "int x;", "novo",
+                "int x;\r\n    int y;"));
+        assertFalse(r.startsWith("ERRO:"), r);
+        assertEquals("class A {\n    int x;\n    int y;\n}\n", Files.readString(repo.resolve("A.java")));
+    }
+
+    @Test
+    void supressaoComNomeCompletoConta() {
+        assertEquals(List.of("@SuppressWarnings"), Supressoes.novas("int x;",
+                "@java.lang.SuppressWarnings(\"x\") int x;"));
+        assertEquals(List.of("@SuppressFBWarnings"), Supressoes.novas("int x;",
+                "@edu.umd.cs.findbugs.annotations.SuppressFBWarnings int x;"));
+        assertTrue(Supressoes.contem("@ java.lang.SuppressWarnings(\"all\")"));
+        assertFalse(Supressoes.contem("// fala de SuppressWarnings sem a anotação"));
     }
 }

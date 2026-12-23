@@ -211,7 +211,8 @@ async function atualizar() {
       if (!r.dataset.rotulo) { r.dataset.rotulo = r.parentElement.lastChild.textContent; }
       const semChave = ["openai", "gemini", "anthropic"].includes(r.value);
       r.parentElement.lastChild.textContent = r.dataset.rotulo
-        + (instalado ? "" : semChave ? " — sem chave" : " — não instalado");
+        + (instalado ? "" : !semChave ? " — não instalado"
+          : e.chaves_com_erro ? " — chaves com permissão errada" : " — sem chave");
       if (r.disabled && r.checked) { document.querySelector("input[name=agente][value=local]").checked = true; }
     }
     for (const r of document.querySelectorAll("input[name=modo]")) {

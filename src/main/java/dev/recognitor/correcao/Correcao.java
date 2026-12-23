@@ -40,6 +40,10 @@ import java.util.function.Function;
 /** Entrega o relatório ao agente escolhido e confere as travas depois. */
 public final class Correcao {
 
+    /** O que a CLI e o painel dizem quando as travas recusam a correção (código 1). */
+    public static final String RECUSADA = "correção RECUSADA (veja o histórico): o agente fez commit, mexeu na"
+            + " configuração ou calou um utilitário com supressão";
+
     /** Código de {@link #executar}: a revisão não deixou nada para corrigir, e o agente nem é chamado. */
     public static final int NADA_A_CORRIGIR = 4;
 
@@ -63,7 +67,7 @@ public final class Correcao {
 
     /** Cria a correção; o agente próprio fala com o provedor do agente escolhido (chaves do dono). */
     public Correcao(Executor ex, Path dados, IaLocal ia) {
-        this(ex, dados, ia, a -> new ClienteChat(Provedor.de(a.id(), Chaves.padrao(), System.getenv(),
+        this(ex, dados, ia, a -> new ClienteChat(Provedor.de(a.id(), Chaves::padrao, System.getenv(),
                 ia != null || a != Agente.LOCAL ? ia : IaLocal.padrao()), HttpClient.newHttpClient()));
     }
 
@@ -90,6 +94,25 @@ public final class Correcao {
             }
             return ultimoRelatorio(dados, p);
         };
+    }
+
+    /**
+     * Os arquivos com edições do dono que ainda não estão preparadas. A correção não os prepara (só o que o lote
+     * mudou), e a revisão lê só o que está preparado; o painel e a CLI avisam no começo.
+     */
+    public List<String> naoPreparados(Path projeto) throws IOException {
+        return linhas(git(projeto.toAbsolutePath().normalize(), "diff", "--name-only"));
+    }
+
+    /** O aviso das edições não preparadas, ou vazio se não houver. */
+    public static Optional<String> aviso(List<String> naoPreparados) {
+        if (naoPreparados.isEmpty()) {
+            return Optional.empty();
+        }
+        List<String> mostra = naoPreparados.subList(0, Math.min(5, naoPreparados.size()));
+        return Optional.of("aviso: " + naoPreparados.size() + " arquivo(s) com edições suas não preparadas ("
+                + String.join(", ", mostra) + (naoPreparados.size() > mostra.size() ? ", …" : "")
+                + "): a correção não as prepara, e a revisão lê só o que está preparado");
     }
 
     /** A pasta do relatório da última revisão do projeto. */
@@ -311,6 +334,7 @@ public final class Correcao {
         }
         saida.println("passada mecânica (OpenRewrite) em " + raizes.size() + " raiz(es) Maven");
         String diffAntes = Leitores.sha256(git(p, "diff", "HEAD", "--binary"));
+        final Map<String, Optional<byte[]>> antes = retrato(p);
         Path log = pasta.resolve("correcao-mecanica.log");
         boolean ok = mecanica.rodar(p, raizes, log);
         h.registrar("correcao", origem, JSON.createObjectNode().put("agente", "openrewrite")
@@ -323,7 +347,7 @@ public final class Correcao {
         if (!ok && !mudou) {
             return null;
         }
-        git(p, "add", "-u");
+        preparar(p, mudados(p, antes));
         saida.println("revisão nova depois da passada mecânica");
         return revisor.revisar(p);
     }
@@ -372,7 +396,7 @@ public final class Correcao {
             h.registrar("correcao", origem, campos.put("resultado", "recusada").put("motivo", recusa));
             return 1;
         }
-        proporCriados(p, criados(p, novosAntes), agente, alvo.numero());
+        proporCriados(p, criados(p, novosAntes), agente, alvo.numero(), campos);
         int propostas = propostas(dados, p).pendentes().size() - pendentesAntes;
         campos.put("propostas", propostas);
         List<String> mudados = mudados(p, antes);
@@ -407,7 +431,7 @@ public final class Correcao {
                             : "o agente não mudou nada (veja o log)"));
             return 3;
         }
-        preparar(p, List.of());
+        preparar(p, dentro);
         Path nova;
         JsonNode depois;
         try {
@@ -415,7 +439,7 @@ public final class Correcao {
             depois = JSON.readTree(nova.resolve("relatorio.json").toFile());
         } catch (IOException | RuntimeException e) {
             restaurar(p, dentro, antes);
-            preparar(p, List.of());
+            preparar(p, dentro);
             revisao.desatualizar();
             h.registrar("correcao", origem, campos.put("resultado", "falhou").put("motivo",
                     "a revisão depois do lote falhou (" + e.getMessage() + "): o lote foi desfeito"));
@@ -424,7 +448,7 @@ public final class Correcao {
         List<String> piores = piorou(revisao.atual(), depois, alvo.arquivos());
         if (!piores.isEmpty()) {
             restaurar(p, dentro, antes);
-            preparar(p, List.of());
+            preparar(p, dentro);
             revisao.desatualizar();
             h.registrar("correcao", origem, campos.put("resultado", "desfeito").put("motivo",
                     "a revisão piorou nos arquivos do lote (" + String.join("; ", piores) + "): o lote foi desfeito"));
@@ -559,14 +583,27 @@ public final class Correcao {
         return r.codigo() == 0 ? null : "saiu com código " + r.codigo() + ": " + r.stderrFim().strip();
     }
 
-    /** Os arquivos criados pelo agente saem da árvore e viram propostas para o dono aprovar. */
-    private void proporCriados(Path p, List<String> criados, Agente agente, int lote)
+    /**
+     * Os arquivos criados pelo agente saem da árvore e viram propostas para o dono aprovar, com as mesmas travas do
+     * propor_arquivo; o que não passa é descartado e fica no histórico, com o motivo.
+     */
+    private void proporCriados(Path p, List<String> criados, Agente agente, int lote, ObjectNode campos)
             throws IOException {
         Propostas propostas = propostas(dados, p);
+        Config config = Config.ler(p);
         for (String f : criados) {
             Path arq = p.resolve(f);
-            propostas.salvar(f, texto(ler(arq)), "criado pelo agente " + agente.id() + " durante a correção",
-                    agente.id(), lote);
+            Optional<String> recusa = Files.isSymbolicLink(arq) ? Optional.of(f + " é um link")
+                    : Ferramentas.recusaDeProposta(p, config, f, Files.readAllBytes(arq));
+            if (recusa.isPresent()) {
+                if (!campos.has("propostas_recusadas")) {
+                    campos.putArray("propostas_recusadas");
+                }
+                campos.withArray("propostas_recusadas").addObject().put("arquivo", f).put("motivo", recusa.get());
+            } else {
+                propostas.salvarBytes(f, Files.readAllBytes(arq), "criado pelo agente " + agente.id()
+                        + " durante a correção", agente.id(), lote);
+            }
             Files.deleteIfExists(arq);
         }
     }
@@ -639,12 +676,11 @@ public final class Correcao {
         return criados;
     }
 
-    /** Prepara o que o agente mudou: os arquivos rastreados e os arquivos novos que ele criou. */
-    private void preparar(Path p, List<String> criados) throws IOException {
-        git(p, "add", "-u");
-        if (!criados.isEmpty()) {
-            List<String> cmd = new ArrayList<>(List.of("git", "-C", p.toString(), "add", "--"));
-            cmd.addAll(criados);
+    /** Prepara só os arquivos dados (os que o lote mudou), nunca as outras edições do dono. */
+    private void preparar(Path p, List<String> arquivos) throws IOException {
+        if (!arquivos.isEmpty()) {
+            List<String> cmd = new ArrayList<>(List.of("git", "-C", p.toString(), "add", "-A", "--"));
+            cmd.addAll(arquivos);
             ex.rodar(cmd, p, Duration.ofMinutes(1), null);
         }
     }

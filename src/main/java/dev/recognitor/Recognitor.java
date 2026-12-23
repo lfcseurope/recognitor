@@ -179,10 +179,11 @@ public final class Recognitor {
         Path relatorio = o.containsKey("--relatorio") ? Path.of(o.get("--relatorio"))
                 : Correcao.ultimoRelatorio(Lancador.pastaDeDados(), projeto);
         if (agente.proprio() && agente != Agente.LOCAL) {
-            Provedor.de(agente.id(), Chaves.padrao(), System.getenv(), null);
+            Provedor.de(agente.id(), Chaves::padrao, System.getenv(), null);
         }
         IaLocal ia = agente == Agente.LOCAL ? IaLocal.padrao() : null;
         Correcao correcao = new Correcao(new ProcessoExecutor(), Lancador.pastaDeDados(), ia);
+        Correcao.aviso(correcao.naoPreparados(projeto)).ifPresent(System.out::println);
         String origem = o.getOrDefault("--origem", "cli");
         try {
             return corrigirCom(correcao, projeto, agente, relatorio, origem, antigos);
@@ -203,7 +204,7 @@ public final class Recognitor {
                     new PassadaMecanica(new ProcessoExecutor()), System.out::println);
             System.out.println(switch (codigo) {
                 case 0 -> "correção com os antigos terminada; confira a revisão final e publique";
-                case 1 -> "correção RECUSADA (veja o histórico): o agente fez commit ou mexeu na configuração";
+                case 1 -> Correcao.RECUSADA;
                 case Correcao.NADA_A_CORRIGIR -> "nada a corrigir";
                 default -> "nenhum lote corrigido (veja o histórico e os logs na pasta do relatório)";
             });
@@ -213,7 +214,7 @@ public final class Recognitor {
                 Correcao.revisorPadrao(Lancador.pastaDeDados(), new Lancador.Opcoes("dono", false, null, false)));
         System.out.println(switch (codigo) {
             case 0 -> "correção aplicada e preparada; rode a revisão de novo";
-            case 1 -> "correção RECUSADA (veja o histórico): o agente fez commit ou mexeu na configuração";
+            case 1 -> Correcao.RECUSADA;
             case Correcao.NADA_A_CORRIGIR -> "nada a corrigir: a última revisão não deixou achados novos";
             default -> "o agente falhou ou não mudou nada (veja o histórico e o log na pasta do relatório)";
         });

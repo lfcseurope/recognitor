@@ -17,6 +17,11 @@ public interface Rotinas {
     /** Os agentes que podem corrigir: os próprios com chave (a IA local sempre) e os CLIs instalados. */
     List<String> agentes();
 
+    /** Verdadeiro se o arquivo de chaves não pôde ser lido (permissão errada): os agentes com chave ficam fora. */
+    default boolean chavesComErro() {
+        return false;
+    }
+
     /** Verdadeiro se o usuário pode fazer push e abrir PR. */
     boolean podePublicarRemoto();
 

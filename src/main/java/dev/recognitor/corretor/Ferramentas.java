@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -165,12 +166,8 @@ public final class Ferramentas {
                     + "): corrija o código em vez de calar o utilitário");
         }
         String atual = decodificar(f);
-        String velho = antigo;
-        String troca = novo;
-        if (atual.contains("\r\n") && !antigo.contains("\r")) {
-            velho = antigo.replace("\n", "\r\n");
-            troca = novo.replace("\n", "\r\n");
-        }
+        String velho = noArquivo(atual, antigo);
+        String troca = comFinalDeLinha(novo, crlf(atual));
         int n = Supressoes.contar(atual, velho);
         if (n != 1) {
             throw new IllegalArgumentException("o trecho aparece " + n + " vezes em " + rel
@@ -180,6 +177,28 @@ public final class Ferramentas {
         Files.writeString(f, atual.substring(0, i) + troca + atual.substring(i + velho.length()),
                 StandardCharsets.UTF_8);
         return "trocado em " + rel;
+    }
+
+    /** Se o arquivo usa CRLF: a maioria das quebras de linha dele é CRLF. */
+    private static boolean crlf(String texto) {
+        int crlf = Supressoes.contar(texto, "\r\n");
+        return crlf > 0 && crlf >= Supressoes.contar(texto, "\n") - crlf;
+    }
+
+    /** O trecho como ele está no arquivo: exato, ou com as quebras de linha trocadas para as do arquivo. */
+    private static String noArquivo(String atual, String antigo) {
+        if (atual.contains(antigo)) {
+            return antigo;
+        }
+        String lf = antigo.replace("\r\n", "\n");
+        String comCrlf = lf.replace("\n", "\r\n");
+        return atual.contains(comCrlf) ? comCrlf : lf;
+    }
+
+    /** O texto com todas as quebras de linha iguais às do arquivo. */
+    private static String comFinalDeLinha(String texto, boolean crlf) {
+        String lf = texto.replace("\r\n", "\n");
+        return crlf ? lf.replace("\n", "\r\n") : lf;
     }
 
     private String testar() throws IOException {
@@ -202,17 +221,41 @@ public final class Ferramentas {
         if (Files.exists(f, LinkOption.NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException(rel + " já existe: use trocar");
         }
-        if (protegido(rel) || segredo(f) || ignorado(rel)) {
-            throw new IllegalArgumentException(rel + " não pode ser proposto (protegido, segredo ou ignorado)");
-        }
-        if (Supressoes.contem(conteudo)) {
-            throw new IllegalArgumentException("supressão proibida no arquivo proposto");
-        }
-        if (conteudo.getBytes(StandardCharsets.UTF_8).length > MAX_PROPOSTA) {
-            throw new IllegalArgumentException("arquivo proposto passa de " + MAX_PROPOSTA / 1024 + " KB");
+        Optional<String> recusa = recusaDeProposta(projeto, config, caminho,
+                conteudo.getBytes(StandardCharsets.UTF_8));
+        if (recusa.isPresent()) {
+            throw new IllegalArgumentException(recusa.get());
         }
         int n = propostas.salvar(rel, conteudo, motivo, agente, lote);
         return "proposta " + n + " guardada para o dono aprovar; o arquivo não existe até lá";
+    }
+
+    /**
+     * As travas de um arquivo novo, para o agente próprio e para o que um CLI criou: caminho dentro do projeto,
+     * fora dos protegidos, dos segredos e do ignorar, sem supressão e com até {@link #MAX_PROPOSTA} bytes.
+     *
+     * @return o motivo da recusa, ou vazio se o arquivo pode virar proposta
+     */
+    public static Optional<String> recusaDeProposta(Path projeto, Config config, String caminho, byte[] conteudo)
+            throws IOException {
+        Path raiz = projeto.toAbsolutePath().normalize();
+        Path f;
+        try {
+            f = Propostas.alvoNovo(raiz, caminho);
+        } catch (IllegalArgumentException e) {
+            return Optional.of(e.getMessage());
+        }
+        String rel = raiz.relativize(f).toString().replace('\\', '/');
+        if (protegido(rel) || segredo(f) || ignorado(config, rel)) {
+            return Optional.of(rel + " não pode ser proposto (protegido, segredo ou ignorado)");
+        }
+        if (conteudo.length > MAX_PROPOSTA) {
+            return Optional.of(rel + " passa de " + MAX_PROPOSTA / 1024 + " KB");
+        }
+        if (Supressoes.contem(new String(conteudo, StandardCharsets.UTF_8))) {
+            return Optional.of("supressão proibida no arquivo proposto " + rel);
+        }
+        return Optional.empty();
     }
 
     private String terminar(JsonNode a) {
@@ -238,12 +281,17 @@ public final class Ferramentas {
         if (Path.of(arquivo).isAbsolute() || !f.startsWith(projeto) || !Files.isRegularFile(f)) {
             throw new IllegalArgumentException(arquivo + " não é um arquivo do projeto");
         }
+        Path raizReal = projeto.toRealPath();
         Path real = f.toRealPath();
-        if (!real.startsWith(projeto.toRealPath())) {
+        if (!real.startsWith(raizReal)) {
             throw new IllegalArgumentException(arquivo + " aponta para fora do projeto");
         }
-        if (segredo(f) || ignorado(relativo(f))) {
+        String relReal = raizReal.relativize(real).toString().replace('\\', '/');
+        if (segredo(f) || segredo(real) || ignorado(relativo(f)) || ignorado(relReal)) {
             throw new IllegalArgumentException(arquivo + " não pode ser lido (segredo ou pasta ignorada)");
+        }
+        if (TiposDeArquivo.binarioPelaExtensao(nome(f)) || TiposDeArquivo.binarioPelaExtensao(nome(real))) {
+            throw new IllegalArgumentException(arquivo + " é binário (pela extensão): o agente só lê texto");
         }
         return f;
     }
@@ -257,11 +305,19 @@ public final class Ferramentas {
     }
 
     private static boolean segredo(Path f) {
-        Path nome = f.getFileName();
-        return nome != null && nome.toString().startsWith(".env");
+        return TiposDeArquivo.segredo(nome(f));
+    }
+
+    private static String nome(Path f) {
+        Path n = f.getFileName();
+        return n == null ? "" : n.toString();
     }
 
     private boolean ignorado(String rel) {
+        return ignorado(config, rel);
+    }
+
+    private static boolean ignorado(Config config, String rel) {
         for (String pasta : config.ignorar()) {
             if (rel.equals(pasta) || rel.startsWith(pasta + "/") || rel.contains("/" + pasta + "/")) {
                 return true;
@@ -289,12 +345,16 @@ public final class Ferramentas {
     }
 
     private static String decodificar(Path f) throws IOException {
+        byte[] bytes = Files.readAllBytes(f);
+        if (TiposDeArquivo.binarioPeloConteudo(bytes)) {
+            throw new IllegalArgumentException(f.getFileName() + " é binário (tem byte nulo): o agente só lê texto");
+        }
         try {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(Files.readAllBytes(f)))
-                    .toString();
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
         } catch (CharacterCodingException e) {
-            throw new IllegalArgumentException(f.getFileName() + " não é texto UTF-8", e);
+            throw new IllegalArgumentException(f.getFileName() + " é binário (não é texto UTF-8): o agente só lê"
+                    + " texto", e);
         }
     }
 

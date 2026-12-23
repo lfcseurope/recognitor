@@ -5,6 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.recognitor.comum.Executor;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -12,8 +15,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -42,8 +47,38 @@ public final class Propostas {
     public int salvar(String caminho, String conteudo, String motivo, String agente, int lote) throws IOException {
         Files.createDirectories(dir);
         int n = todas().stream().mapToInt(Proposta::numero).max().orElse(0) + 1;
-        gravar(new Proposta(n, caminho, conteudo, motivo, agente, lote, "pendente"));
+        gravar(new Proposta(n, caminho, conteudo, motivo, agente, lote, "pendente", false));
         return n;
+    }
+
+    /**
+     * Guarda uma proposta nova a partir dos bytes do arquivo: texto UTF-8 fica como texto; binário vai em base64,
+     * para não perder bytes.
+     *
+     * @return o número dela
+     */
+    public int salvarBytes(String caminho, byte[] bytes, String motivo, String agente, int lote) throws IOException {
+        Files.createDirectories(dir);
+        int n = todas().stream().mapToInt(Proposta::numero).max().orElse(0) + 1;
+        Optional<String> texto = texto(caminho, bytes);
+        gravar(new Proposta(n, caminho, texto.orElseGet(() -> Base64.getEncoder().encodeToString(bytes)), motivo,
+                agente, lote, "pendente", texto.isEmpty()));
+        return n;
+    }
+
+    /** O conteúdo como texto, se o arquivo não for binário. */
+    private static Optional<String> texto(String caminho, byte[] bytes) {
+        Path nome = Path.of(caminho).getFileName();
+        if (nome != null && TiposDeArquivo.binarioPelaExtensao(nome.toString())
+                || TiposDeArquivo.binarioPeloConteudo(bytes)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString());
+        } catch (CharacterCodingException e) {
+            return Optional.empty();
+        }
     }
 
     /** Todas as propostas, em ordem. */
@@ -57,7 +92,8 @@ public final class Propostas {
                 JsonNode j = JSON.readTree(f.toFile());
                 out.add(new Proposta(j.path("numero").asInt(), j.path("caminho").asText(),
                         j.path("conteudo").asText(), j.path("motivo").asText(), j.path("agente").asText(),
-                        j.path("lote").asInt(1), j.path("estado").asText("pendente")));
+                        j.path("lote").asInt(1), j.path("estado").asText("pendente"),
+                        j.path("base64").asBoolean(false)));
             }
         }
         out.sort(Comparator.comparingInt(Proposta::numero));
@@ -91,7 +127,7 @@ public final class Propostas {
         if (pai != null) {
             Files.createDirectories(pai);
         }
-        Files.writeString(alvo, p.conteudo(), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+        Files.write(alvo, p.bytes(), StandardOpenOption.CREATE_NEW);
         Executor.Resultado r = ex.rodar(List.of("git", "-C", raiz.toString(), "add", "--",
                 raiz.relativize(alvo).toString()), raiz, Duration.ofMinutes(1), null);
         if (r.codigo() != 0) {
@@ -140,13 +176,14 @@ public final class Propostas {
     }
 
     private static Proposta com(Proposta p, String estado) {
-        return new Proposta(p.numero(), p.caminho(), p.conteudo(), p.motivo(), p.agente(), p.lote(), estado);
+        return new Proposta(p.numero(), p.caminho(), p.conteudo(), p.motivo(), p.agente(), p.lote(), estado,
+                p.base64());
     }
 
     private void gravar(Proposta p) throws IOException {
         ObjectNode j = JSON.createObjectNode().put("numero", p.numero()).put("caminho", p.caminho())
                 .put("conteudo", p.conteudo()).put("motivo", p.motivo()).put("agente", p.agente())
-                .put("lote", p.lote()).put("estado", p.estado());
+                .put("lote", p.lote()).put("estado", p.estado()).put("base64", p.base64());
         Files.writeString(dir.resolve(p.numero() + ".json"), JSON.writerWithDefaultPrettyPrinter()
                 .writeValueAsString(j) + "\n");
     }

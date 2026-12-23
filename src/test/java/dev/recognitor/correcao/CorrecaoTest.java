@@ -44,6 +44,7 @@ class CorrecaoTest {
         final List<List<String>> chamados = new ArrayList<>();
         final List<List<String>> maven = new ArrayList<>();
         Consumer<Path> acao = p -> { };
+        Consumer<Path> acaoMaven = p -> { };
         int codigo;
         int codigoMaven;
 
@@ -51,6 +52,7 @@ class CorrecaoTest {
         public Resultado rodar(List<String> comando, Path dir, Duration prazo, Path stdout) throws IOException {
             if ("mvn".equals(comando.get(0))) {
                 maven.add(comando);
+                acaoMaven.accept(dir);
                 return new Resultado(codigoMaven, false, "");
             }
             if (List.of("claude", "codex", "agy").contains(comando.get(0))) {
@@ -642,5 +644,91 @@ class CorrecaoTest {
         assertEquals(0, comAntigos(f, APROVADO));
         assertEquals(1, f.chamados.size());
         assertTrue(saida.stream().anyMatch(l -> l.contains("passada mecânica falhou")), saida.toString());
+    }
+
+    @Test
+    void arquivoCriadoPorCliPassaPelasTravasDaProposta() throws IOException {
+        AgenteFalso f = new AgenteFalso();
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0, (byte) 0xff};
+        f.acao = dir -> {
+            escrever(dir.resolve("A.java"), "class A { }\n");
+            escrever(dir.resolve(".env.local"), "SENHA=x\n");
+            escrever(dir.resolve("Sup.java"), "class Sup { } // NOPMD\n");
+            escrever(dir.resolve("Ok.java"), "class Ok { }\n");
+            try {
+                Files.createDirectories(dir.resolve("target"));
+                escrever(dir.resolve("target/gerado.txt"), "x\n");
+                Files.write(dir.resolve("logo.png"), png);
+                Files.createSymbolicLink(dir.resolve("atalho.txt"), tmp.resolve("rel/relatorio.json"));
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", mesmo()));
+        List<Proposta> ps = Correcao.propostas(tmp.resolve("dados"), repo).pendentes();
+        assertEquals(List.of("Ok.java", "logo.png"), ps.stream().map(Proposta::caminho).sorted().toList());
+        Proposta logo = ps.stream().filter(x -> "logo.png".equals(x.caminho())).findFirst().orElseThrow();
+        assertTrue(java.util.Arrays.equals(png, logo.bytes()), "o binário não perde bytes");
+        for (String nome : List.of(".env.local", "Sup.java", "target/gerado.txt", "atalho.txt", "Ok.java")) {
+            assertFalse(Files.exists(repo.resolve(nome), java.nio.file.LinkOption.NOFOLLOW_LINKS), nome);
+        }
+        assertEquals(4, ultimaCorrecao().path("propostas_recusadas").size(), ultimaCorrecao().toString());
+    }
+
+    /** O B.java rastreado, com uma edição do dono que ele ainda não preparou. */
+    void edicaoDoDonoEmB() throws IOException {
+        Files.writeString(repo.resolve("B.java"), "class B {}\n");
+        git("add", "B.java");
+        git("commit", "-q", "-m", "b");
+        Files.writeString(repo.resolve("B.java"), "class B { int doDono; }\n");
+    }
+
+    String preparados() throws IOException {
+        Path saida = Files.createTempFile(tmp, "cached", ".txt");
+        real.rodar(List.of("git", "diff", "--cached", "--name-only"), repo, Duration.ofSeconds(10), saida);
+        return Files.readString(saida);
+    }
+
+    @Test
+    void loteNaoPreparaEdicoesDoDono() throws IOException {
+        edicaoDoDonoEmB();
+        AgenteFalso f = new AgenteFalso();
+        f.acao = dir -> escrever(dir.resolve("A.java"), "class A { }\n");
+        assertEquals(List.of("B.java"), correcao(f).naoPreparados(repo));
+        assertEquals(0, correcao(f).executar(repo, Agente.CODEX, relatorio, "cli", mesmo()));
+        String st = preparados();
+        assertTrue(st.contains("A.java"), st);
+        assertFalse(st.contains("B.java"), "a edição do dono não entra no lote: " + st);
+        assertEquals("class B { int doDono; }\n", Files.readString(repo.resolve("B.java")));
+    }
+
+    @Test
+    void passadaMecanicaNaoPreparaEdicoesDoDono() throws IOException {
+        Files.writeString(repo.resolve("pom.xml"), "<project/>");
+        git("add", "pom.xml");
+        git("commit", "-q", "-m", "pom");
+        edicaoDoDonoEmB();
+        relatorio("{\"veredito\":\"APROVADO\",\"motivos\":[],\"novos\":[],\"antigos\":[" + achado("A.java", 1)
+                + "]}");
+        AgenteFalso f = new AgenteFalso();
+        f.acaoMaven = dir -> escrever(dir.resolve("A.java"), "class A { int mecanica; }\n");
+        comAntigos(f, APROVADO);
+        assertEquals(1, f.maven.size());
+        String st = preparados();
+        assertTrue(st.contains("A.java"), st);
+        assertFalse(st.contains("B.java"), "a passada mecânica não prepara a edição do dono: " + st);
+    }
+
+    @Test
+    void recusaCitaSupressao() {
+        assertTrue(Correcao.RECUSADA.contains("commit") && Correcao.RECUSADA.contains("configuração")
+                && Correcao.RECUSADA.contains("supressão"), Correcao.RECUSADA);
+    }
+
+    @Test
+    void avisoDasEdicoesNaoPreparadas() {
+        assertTrue(Correcao.aviso(List.of()).isEmpty());
+        String a = Correcao.aviso(List.of("B.java", "C.java")).orElseThrow();
+        assertTrue(a.contains("2 arquivo(s)") && a.contains("B.java, C.java") && a.contains("não as prepara"), a);
     }
 }
