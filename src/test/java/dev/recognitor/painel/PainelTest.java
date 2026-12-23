@@ -75,7 +75,29 @@ class PainelTest {
         public String publicar(String modo, String mensagem) {
             return "publicado " + modo;
         }
+
+        @Override
+        public boolean chavesComErro() {
+            return true;
+        }
+
+        @Override
+        public List<JsonNode> propostas() {
+            return List.of(JSON.createObjectNode().put("numero", 1).put("caminho", "src/Novo.java")
+                    .put("motivo", "o achado pede uma classe").put("agente", "local"));
+        }
+
+        @Override
+        public String decidirProposta(int numero, boolean aprovar) {
+            if (numero == 9) {
+                throw new IllegalStateException("proposta 9: src/X.java já existe");
+            }
+            decisoes.add(numero + (aprovar ? " aprovada" : " recusada"));
+            return "proposta " + numero + (aprovar ? " aprovada" : " recusada");
+        }
     }
+
+    final List<String> decisoes = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     @BeforeEach
     void iniciar() throws IOException {
@@ -184,6 +206,49 @@ class PainelTest {
     }
 
     @Test
+    void painelAceitaOsAgentesNovos() throws Exception {
+        for (String a : List.of("openai", "gemini", "anthropic", "codex", "agy")) {
+            assertEquals(202, post("/corrigir", "{\"agente\":\"" + a + "\"}", token, null).statusCode(), a);
+            esperarTerminar();
+        }
+    }
+
+    @Test
+    void painelRecusaAgenteDesconhecido() throws Exception {
+        assertTrue(post("/corrigir", "{\"agente\":\"hermes\"}", token, null).statusCode() >= 400);
+    }
+
+    @Test
+    void painelListaPropostas() throws Exception {
+        JsonNode e = JSON.readTree(get("/estado?t=" + token).body());
+        assertEquals("src/Novo.java", e.at("/propostas/0/caminho").asText());
+        assertEquals("src/Novo.java", JSON.readTree(get("/propostas?t=" + token).body()).at("/0/caminho").asText());
+        assertEquals(403, get("/propostas").statusCode());
+        String html = get("/?t=" + token).body();
+        assertTrue(html.contains("id=\"propostas\""), "a caixa das propostas");
+        assertTrue(html.contains("value=\"openai\"") && html.contains("value=\"anthropic\""), "agentes novos");
+    }
+
+    @Test
+    void painelAprovaRecusaProposta() throws Exception {
+        HttpResponse<String> r = post("/proposta", "{\"numero\":1,\"aprovar\":true}", token, null);
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("aprovada"), r.body());
+        assertEquals(200, post("/proposta", "{\"numero\":2,\"aprovar\":false}", token, null).statusCode());
+        assertEquals(List.of("1 aprovada", "2 recusada"), decisoes);
+        assertEquals(403, post("/proposta", "{\"numero\":1,\"aprovar\":true}", "errado", null).statusCode());
+    }
+
+    void esperarTerminar() throws Exception {
+        for (int i = 0; i < 100; i++) {
+            if ("terminou".equals(JSON.readTree(get("/trabalho?t=" + token).body()).path("estado").asText())) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+    }
+
+    @Test
     void paginaTemPadroesMarcados() throws Exception {
         String html = get("/?t=" + token).body();
         assertTrue(html.contains("name=\"agente\" value=\"local\" checked"), "IA local marcada");
@@ -192,5 +257,32 @@ class PainelTest {
         assertTrue(html.contains("id=\"antigos\" type=\"checkbox\">"), "antigos desmarcado");
         assertFalse(html.contains("id=\"reusar\""), "a imagem só muda com recognitor atualizar");
         assertFalse(html.contains("{{"), "sem marcador sobrando");
+    }
+
+    @Test
+    void propostaQueJaExisteResponde409ComMensagem() throws Exception {
+        HttpResponse<String> r = post("/proposta", "{\"numero\":9,\"aprovar\":true}", token, null);
+        assertEquals(409, r.statusCode());
+        assertTrue(r.body().contains("já existe"), r.body());
+    }
+
+    @Test
+    void painelAvisaChavesComPermissaoErrada() throws Exception {
+        JsonNode e = JSON.readTree(get("/estado?t=" + token).body());
+        assertTrue(e.path("chaves_com_erro").asBoolean(), e.toString());
+        assertTrue(get("/?t=" + token).body().contains("chaves com permissão errada"));
+    }
+
+    @Test
+    void agentesPropriosSemLerChavesQuebradas() {
+        RotinasPadrao.Disponiveis d = RotinasPadrao.proprios(() -> {
+            throw new IllegalStateException("chmod 600");
+        });
+        assertEquals(List.of("local"), d.ids());
+        assertTrue(d.chavesComErro());
+        RotinasPadrao.Disponiveis ok = RotinasPadrao.proprios(() -> dev.recognitor.corretor.Chaves.ler(
+                java.util.Map.of("RECOGNITOR_OPENAI_KEY", "k"), tmp.resolve("nao-existe")));
+        assertEquals(List.of("local", "openai"), ok.ids());
+        assertFalse(ok.chavesComErro());
     }
 }

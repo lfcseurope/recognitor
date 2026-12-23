@@ -46,10 +46,15 @@ padrão é a IA local, mas o token de uma IA pode ter acabado:
 
 | Candidato | Comando |
 |---|---|
-| IA local (padrão) | `recognitor corrigir <caminho>` |
-| Claude Code | `recognitor corrigir <caminho> --agente claude` |
-| Codex | `recognitor corrigir <caminho> --agente codex` |
-| agy | `recognitor corrigir <caminho> --agente agy` |
+| IA local (padrão, agente do Recognitor) | `recognitor corrigir <caminho>` |
+| OpenAI / Gemini / Anthropic (agente do Recognitor, chave de API do dono) | `recognitor corrigir <caminho> --agente openai` (ou `gemini`, `anthropic`) |
+| Claude Code (CLI, plano B) | `recognitor corrigir <caminho> --agente claude` |
+| Codex (CLI, plano B) | `recognitor corrigir <caminho> --agente codex` |
+| agy (CLI, plano B) | `recognitor corrigir <caminho> --agente agy` |
+
+Nenhuma correção cria arquivo calada: os arquivos novos viram propostas. Mostre ao dono
+`recognitor propostas <caminho>`; quem aprova (`--aprovar N`) ou recusa (`--recusar N`) é ele. Nunca peça nem
+escreva chave de API: quem preenche é o dono.
 
 Para corrigir também a dívida (os achados antigos da linha de base), acrescente `--incluir-antigos`: roda uma passada
 mecânica (OpenRewrite) e depois o agente em lotes, retomando de onde parou. Depois, `recognitor linha-de-base <caminho>

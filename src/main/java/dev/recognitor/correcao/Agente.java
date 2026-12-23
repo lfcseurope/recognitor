@@ -8,9 +8,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Os candidatos a aplicar as correções. O padrão é a IA local; o desenvolvedor sempre escolhe. */
+/**
+ * Os candidatos a aplicar as correções; o dono sempre escolhe. LOCAL (o padrão), OPENAI, GEMINI e ANTHROPIC usam o
+ * agente de correção do próprio Recognitor; CLAUDE, CODEX e AGY são os CLIs, o plano B enquanto não há chave de API.
+ */
 public enum Agente {
-    LOCAL("codex"), CLAUDE("claude"), CODEX("codex"), AGY("agy");
+    LOCAL(null), OPENAI(null), GEMINI(null), ANTHROPIC(null), CLAUDE("claude"), CODEX("codex"), AGY("agy");
 
     private static final String NUNCA_PERGUNTAR = "approval_policy=\"never\"";
 
@@ -24,9 +27,14 @@ public enum Agente {
         this.programa = programa;
     }
 
-    /** O programa que aciona o agente. */
+    /** O programa que aciona o agente; vazio no agente próprio. */
     public String programa() {
-        return programa;
+        return programa == null ? "" : programa;
+    }
+
+    /** Se é o agente de correção do próprio Recognitor (e não um CLI). */
+    public boolean proprio() {
+        return programa == null;
     }
 
     /** O nome em minúsculas, como aparece no painel e no histórico. */
@@ -40,29 +48,20 @@ public enum Agente {
     }
 
     /**
-     * O comando que entrega a tarefa ao agente. Ele edita só a pasta do projeto, sem pedir aprovação a ninguém.
+     * O comando que entrega a tarefa ao CLI. Ele edita só a pasta do projeto, sem pedir aprovação a ninguém.
      *
      * @param tarefa o texto da tarefa
-     * @param ia onde está a IA local (usado só pelo LOCAL)
      * @return o comando
+     * @throws IllegalStateException no agente próprio, que não é um programa
      */
-    public List<String> comando(String tarefa, IaLocal ia) {
+    public List<String> comando(String tarefa) {
         List<String> cmd = new ArrayList<>();
         switch (this) {
-            case LOCAL -> {
-                cmd.addAll(codex());
-                cmd.addAll(List.of("-c", "model_provider=inferssd",
-                        "-c", "model_providers.inferssd.name=\"InferSSD\"",
-                        "-c", "model_providers.inferssd.base_url=\"" + ia.url() + "\"",
-                        "-c", "model_providers.inferssd.wire_api=\"responses\"",
-                        "-c", "model_providers.inferssd.stream_idle_timeout_ms=3600000",
-                        "-m", ia.modelo()));
-            }
             case CODEX -> cmd.addAll(codex());
             case CLAUDE -> cmd.addAll(List.of("claude", "--permission-mode", "acceptEdits", "--strict-mcp-config",
                     "--tools", "Read,Edit,Write,Bash,Glob,Grep", "--disable-slash-commands", "-p"));
             case AGY -> cmd.addAll(List.of("agy", "--mode", "accept-edits", "-p"));
-            default -> throw new IllegalStateException("agente desconhecido: " + this);
+            default -> throw new IllegalStateException(id() + " é o agente próprio do Recognitor, não um CLI");
         }
         cmd.add(tarefa);
         return cmd;
@@ -82,10 +81,13 @@ public enum Agente {
         return cmd;
     }
 
-    /** Os agentes cujo programa está instalado. */
+    /** Os CLIs cujo programa está instalado (o agente próprio não é programa). */
     public static List<Agente> instalados(Executor ex, Path dir) {
         List<Agente> out = new ArrayList<>();
         for (Agente a : values()) {
+            if (a.proprio()) {
+                continue;
+            }
             try {
                 if (ex.rodar(List.of(a.programa, "--version"), dir, Duration.ofSeconds(20), null).codigo() == 0) {
                     out.add(a);
