@@ -14,8 +14,13 @@ public interface Rotinas {
     /** O histórico do projeto, do mais antigo ao mais novo. */
     List<JsonNode> historico();
 
-    /** Os agentes instalados (local, claude, codex, agy). */
+    /** Os agentes que podem corrigir: os próprios com chave (a IA local sempre) e os CLIs instalados. */
     List<String> agentes();
+
+    /** Verdadeiro se o arquivo de chaves não pôde ser lido (permissão errada): os agentes com chave ficam fora. */
+    default boolean chavesComErro() {
+        return false;
+    }
 
     /** Verdadeiro se o usuário pode fazer push e abrir PR. */
     boolean podePublicarRemoto();
@@ -33,4 +38,14 @@ public interface Rotinas {
 
     /** Publica o conteúdo aprovado. */
     String publicar(String modo, String mensagem) throws IOException;
+
+    /** Os arquivos novos propostos pelas correções, esperando a decisão do dono. */
+    List<JsonNode> propostas() throws IOException;
+
+    /**
+     * Aprova (cria e prepara) ou recusa um arquivo novo proposto.
+     *
+     * @return o resultado, para mostrar
+     */
+    String decidirProposta(int numero, boolean aprovar) throws IOException;
 }

@@ -61,14 +61,24 @@
     <h2>Corrigir</h2>
     <fieldset>
       <legend>Corrigir com</legend>
-      <label><input type="radio" name="agente" value="local" checked> IA local (InferSSD)</label>
-      <label><input type="radio" name="agente" value="claude"> Claude Code</label>
-      <label><input type="radio" name="agente" value="codex"> Codex</label>
-      <label><input type="radio" name="agente" value="agy"> agy</label>
+      <label><input type="radio" name="agente" value="local" checked> IA local (InferSSD) — agente do Recognitor</label>
+      <label><input type="radio" name="agente" value="openai"> OpenAI — agente do Recognitor</label>
+      <label><input type="radio" name="agente" value="gemini"> Gemini — agente do Recognitor</label>
+      <label><input type="radio" name="agente" value="anthropic"> Anthropic — agente do Recognitor</label>
+      <label><input type="radio" name="agente" value="claude"> Claude Code (CLI, plano B)</label>
+      <label><input type="radio" name="agente" value="codex"> Codex (CLI, plano B)</label>
+      <label><input type="radio" name="agente" value="agy"> agy (CLI, plano B)</label>
     </fieldset>
+    <p class="dica">OpenAI, Gemini e Anthropic ficam indisponíveis sem a chave de API (RECOGNITOR_&lt;PROVEDOR&gt;_KEY ou ~/.config/recognitor/chaves).</p>
     <label><input id="antigos" type="checkbox"> incluir achados antigos (dívida) — em lotes, com passada mecânica antes; retoma de onde parou</label>
     <p class="dica">Quem escreveu o código pode corrigir, mas nunca valida: depois da correção, o Recognitor revisa de novo.</p>
     <p><button id="bt-corrigir">Corrigir o último relatório</button></p>
+  </section>
+
+  <section class="largo">
+    <h2>Arquivos novos esperando a sua aprovação</h2>
+    <p class="dica">Nenhuma correção cria arquivo sozinha: o agente propõe, e você aprova ou recusa aqui.</p>
+    <ul id="propostas"></ul>
   </section>
 
   <section class="largo">
@@ -158,6 +168,27 @@ function mostrarHistorico(lista) {
   }
 }
 
+function mostrarPropostas(lista) {
+  const ul = $("propostas");
+  ul.replaceChildren();
+  if (lista.length === 0) { const li = document.createElement("li"); li.textContent = "nenhuma"; ul.appendChild(li); }
+  for (const p of lista) {
+    const li = document.createElement("li");
+    li.textContent = p.numero + ") " + p.caminho + " — " + p.agente + ", lote " + p.lote + " — " + p.motivo + " ";
+    for (const [texto, aprovar] of [["aprovar", true], ["recusar", false]]) {
+      const bt = document.createElement("button");
+      bt.textContent = texto;
+      bt.onclick = async () => {
+        try { $("trabalho").textContent = (await pedir("/proposta", { numero: p.numero, aprovar })).resultado; }
+        catch (erro) { $("trabalho").textContent = "não deu: " + erro.message; }
+        atualizar();
+      };
+      li.appendChild(bt);
+    }
+    ul.appendChild(li);
+  }
+}
+
 function mostrarTrabalho(t) {
   ocupado = t.estado === "rodando";
   if (!t.acao) { $("trabalho").textContent = "nada rodando"; }
@@ -177,6 +208,12 @@ async function atualizar() {
       const instalado = e.agentes.includes(r.value);
       r.disabled = !instalado;
       r.parentElement.classList.toggle("desligado", !instalado);
+      if (!r.dataset.rotulo) { r.dataset.rotulo = r.parentElement.lastChild.textContent; }
+      const semChave = ["openai", "gemini", "anthropic"].includes(r.value);
+      r.parentElement.lastChild.textContent = r.dataset.rotulo
+        + (instalado ? "" : !semChave ? " — não instalado"
+          : e.chaves_com_erro ? " — chaves com permissão errada" : " — sem chave");
+      if (r.disabled && r.checked) { document.querySelector("input[name=agente][value=local]").checked = true; }
     }
     for (const r of document.querySelectorAll("input[name=modo]")) {
       if (r.value !== "commit") {
@@ -188,6 +225,7 @@ async function atualizar() {
     $("dica-remoto").textContent = e.pode_publicar_remoto ? ""
       : "Push e PR ficam indisponíveis: sem permissão de escrita no repositório (consultado pelo gh).";
     mostrarHistorico(e.historico);
+    mostrarPropostas(e.propostas || []);
     mostrarTrabalho(e.trabalho);
   } catch (erro) {
     $("resumo").textContent = "sem resposta do servidor do painel";

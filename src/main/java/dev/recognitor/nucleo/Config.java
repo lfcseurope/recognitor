@@ -38,6 +38,7 @@ public final class Config {
     private List<String> ignorar = IGNORAR_PADRAO;
     private final List<FalsoPositivo> falsosPositivos = new ArrayList<>();
     private final List<Excecao> excecoes = new ArrayList<>();
+    private String testes;
 
     private Config() {
         regras.put(Utilitario.PMD, "rulesets/java/quickstart.xml");
@@ -87,6 +88,7 @@ public final class Config {
             case "falsos_positivos" -> lista(valor, chave).forEach(this::falsoPositivo);
             case "excecoes" -> lista(valor, chave).forEach(this::excecao);
             case "reprova_a_partir_de" -> definirGravidadeGeral(String.valueOf(valor));
+            case "testes" -> definirTestes(valor);
             default -> utilitario(chave, valor);
         }
     }
@@ -116,6 +118,21 @@ public final class Config {
                         + v);
             }
         }
+    }
+
+    private void definirTestes(Object valor) {
+        if (valor == null || String.valueOf(valor).isBlank()) {
+            throw new IllegalArgumentException("recognitor.yml: testes vazio (dê o comando que roda os testes)");
+        }
+        testes = String.valueOf(valor).strip();
+    }
+
+    /**
+     * O comando que roda os testes do projeto, definido pelo dono; o agente de correção só pode rodar este. Roda sem
+     * shell (separado por espaços), e o programa precisa estar entre os permitidos do Recognitor (mvn, java, git...).
+     */
+    public Optional<String> testes() {
+        return Optional.ofNullable(testes);
     }
 
     private void definirGravidadeGeral(String v) {

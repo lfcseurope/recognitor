@@ -36,4 +36,13 @@ class ProcessoExecutorTest {
     void rodaProgramaDaLista() throws Exception {
         assertEquals(0, ex.rodar(List.of("git", "--version"), dir, Duration.ofSeconds(10), null).codigo());
     }
+
+    @Test
+    void filhosNaoHerdamAsChavesDeApi() {
+        java.util.Map<String, String> amb = new java.util.HashMap<>(java.util.Map.of("PATH", "/bin",
+                "RECOGNITOR_OPENAI_KEY", "sk-x", "RECOGNITOR_ANTHROPIC_KEY", "y", "RECOGNITOR_OPENAI_MODELO", "m"));
+        ProcessoExecutor.semChaves(amb);
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.Map.of("PATH", "/bin",
+                "RECOGNITOR_OPENAI_MODELO", "m"), amb);
+    }
 }

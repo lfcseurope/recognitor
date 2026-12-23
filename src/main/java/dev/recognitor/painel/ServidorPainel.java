@@ -36,7 +36,8 @@ public final class ServidorPainel {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String CABECALHO_TOKEN = "X-Recognitor-Token";
-    private static final Set<String> AGENTES = Set.of("local", "claude", "codex", "agy");
+    private static final Set<String> AGENTES = Set.of("local", "openai", "gemini", "anthropic", "claude", "codex",
+            "agy");
     private static final Set<String> MODOS = Set.of("commit", "push", "pr");
     private static final String RODANDO = "rodando";
     private static final SecureRandom ALEATORIO = new SecureRandom();
@@ -105,22 +106,34 @@ public final class ServidorPainel {
 
     private void tratar(HttpExchange x) throws IOException {
         try (x) {
-            if (!hostValido(x)) {
-                responder(x, 403, "text/plain", "host não permitido");
-                return;
+            try {
+                atender(x);
+            } catch (IllegalArgumentException e) {
+                responder(x, 400, "text/plain", e.getMessage());
+            } catch (IllegalStateException e) {
+                responder(x, 409, "text/plain", e.getMessage());
             }
-            String metodo = x.getRequestMethod();
-            String caminho = x.getRequestURI().getPath();
-            Map<String, String> q = consulta(x.getRequestURI().getRawQuery());
-            if ("GET".equals(metodo)) {
-                get(x, caminho, q);
-            } else if ("POST".equals(metodo)) {
-                post(x, caminho);
-            } else {
-                responder(x, 405, "text/plain", "método não permitido");
-            }
-        } catch (IllegalArgumentException e) {
-            responder(x, 400, "text/plain", e.getMessage());
+        }
+    }
+
+    /**
+     * Atende o pedido; o erro de entrada vira 400 e o conflito (como aprovar arquivo que já existe) vira 409, em
+     * quem chama, antes de fechar a conexão.
+     */
+    private void atender(HttpExchange x) throws IOException {
+        if (!hostValido(x)) {
+            responder(x, 403, "text/plain", "host não permitido");
+            return;
+        }
+        String metodo = x.getRequestMethod();
+        String caminho = x.getRequestURI().getPath();
+        Map<String, String> q = consulta(x.getRequestURI().getRawQuery());
+        if ("GET".equals(metodo)) {
+            get(x, caminho, q);
+        } else if ("POST".equals(metodo)) {
+            post(x, caminho);
+        } else {
+            responder(x, 405, "text/plain", "método não permitido");
         }
     }
 
@@ -133,6 +146,8 @@ public final class ServidorPainel {
             case "/" -> responder(x, 200, "text/html", Pagina.gerar(projeto, token));
             case "/estado" -> responder(x, 200, "application/json", estado().toString());
             case "/trabalho" -> responder(x, 200, "application/json", trabalho.get().toString());
+            case "/propostas" -> responder(x, 200, "application/json",
+                    JSON.createArrayNode().addAll(rotinas.propostas()).toString());
             case "/relatorio" -> relatorio(x, q.get("caminho"));
             default -> responder(x, 404, "text/plain", "não encontrado");
         }
@@ -150,6 +165,14 @@ public final class ServidorPainel {
             corpo = JSON.createObjectNode();
         }
         final JsonNode c = corpo;
+        if ("/proposta".equals(caminho)) {
+            if (!c.path("numero").canConvertToInt() || !c.path("aprovar").isBoolean()) {
+                throw new IllegalArgumentException("numero e aprovar (true ou false) são obrigatórios");
+            }
+            String r = rotinas.decidirProposta(c.path("numero").asInt(), c.path("aprovar").asBoolean());
+            responder(x, 200, "application/json", JSON.createObjectNode().put("resultado", r).toString());
+            return;
+        }
         boolean comecou = switch (caminho) {
             case "/revisar" -> comecar("revisar", () -> rotinas.revisar(c.path("reusar").asBoolean(false),
                     c.path("respeitar_supressoes").asBoolean(false)));
@@ -207,6 +230,8 @@ public final class ServidorPainel {
         var ag = e.putArray("agentes");
         rotinas.agentes().forEach(ag::add);
         e.put("pode_publicar_remoto", rotinas.podePublicarRemoto());
+        e.put("chaves_com_erro", rotinas.chavesComErro());
+        e.putArray("propostas").addAll(rotinas.propostas());
         e.set("trabalho", trabalho.get());
         return e;
     }

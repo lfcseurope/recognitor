@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -45,6 +46,14 @@ public final class ProcessoExecutor implements Executor {
         return List.copyOf(comando);
     }
 
+    /**
+     * Tira do ambiente as chaves de API do Recognitor (RECOGNITOR_*_KEY): nenhum programa filho (testes, git, CLIs)
+     * as herda, então nem um teste editado pelo agente consegue imprimi-las.
+     */
+    static void semChaves(Map<String, String> ambiente) {
+        ambiente.keySet().removeIf(k -> k.startsWith("RECOGNITOR_") && k.endsWith("_KEY"));
+    }
+
     @Override
     public Resultado rodar(List<String> comando, Path dir, Duration prazo, Path stdout) throws IOException {
         List<String> seguro = validar(comando);
@@ -55,6 +64,7 @@ public final class ProcessoExecutor implements Executor {
                     .redirectOutput(stdout == null ? ProcessBuilder.Redirect.DISCARD
                             : ProcessBuilder.Redirect.to(stdout.toFile()))
                     .redirectInput(ProcessBuilder.Redirect.from(new File("/dev/null")));
+            semChaves(pb.environment());
             Process p = pb.start();
             boolean terminou;
             try {
