@@ -14,6 +14,10 @@ public enum Agente {
 
     private static final String NUNCA_PERGUNTAR = "approval_policy=\"never\"";
 
+    private static final List<String> SO_EDITAR = List.of("features.apps=false", "features.plugins=false",
+            "features.multi_agent=false", "features.goals=false", "features.image_generation=false",
+            "features.browser_use=false", "features.in_app_browser=false", "web_search=\"disabled\"");
+
     private final String programa;
 
     Agente(String programa) {
@@ -55,7 +59,8 @@ public enum Agente {
                         "-m", ia.modelo()));
             }
             case CODEX -> cmd.addAll(codex());
-            case CLAUDE -> cmd.addAll(List.of("claude", "--permission-mode", "acceptEdits", "-p"));
+            case CLAUDE -> cmd.addAll(List.of("claude", "--permission-mode", "acceptEdits", "--strict-mcp-config",
+                    "--tools", "Read,Edit,Write,Bash,Glob,Grep", "--disable-slash-commands", "-p"));
             case AGY -> cmd.addAll(List.of("agy", "--mode", "accept-edits", "-p"));
             default -> throw new IllegalStateException("agente desconhecido: " + this);
         }
@@ -63,9 +68,18 @@ public enum Agente {
         return cmd;
     }
 
+    /**
+     * O Codex da correção só edita código: sem os apps da conta do ChatGPT (Linear, Gmail, GitHub... ~200 mil
+     * tokens de ferramentas em cada pedido, que derrubam a IA local), plugins, subagentes, metas, imagens, navegador
+     * nem busca na web. Fica o shell, que lê, edita e roda os testes. Fora do Recognitor, o Codex segue como está.
+     */
     private static List<String> codex() {
-        return List.of("codex", "exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c",
-                NUNCA_PERGUNTAR);
+        List<String> cmd = new ArrayList<>(List.of("codex", "exec", "--skip-git-repo-check", "--sandbox",
+                "workspace-write", "-c", NUNCA_PERGUNTAR));
+        for (String desligado : SO_EDITAR) {
+            cmd.addAll(List.of("-c", desligado));
+        }
+        return cmd;
     }
 
     /** Os agentes cujo programa está instalado. */
